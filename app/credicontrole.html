@@ -604,7 +604,7 @@ VIEWS.cobrancas=()=>{
   const l=ab.filter(f[ui.cobTab]).sort((a,b)=>a.p.venc.localeCompare(b.p.venc));
   const tot=l.reduce((a,x)=>a+x.e.devido,0);
   return `<div class="toolbar"><div class="tabs">${abas}</div><span class="muted" style="margin-left:auto">${l.length} parcelas · <b>${money(tot)}</b></span></div>
-  <section class="panel">${l.length?`<div class="tbl"><table><thead><tr><th>Vencimento</th><th>Cliente</th><th>Telefone</th><th class="num">Parcela</th><th class="num">Valor a cobrar</th><th></th></tr></thead><tbody>${l.map(x=>{const cl=cli(x.c.clienteId);return `<tr><td>${fdate(x.p.venc)}${x.e.atraso?` <span class="pill bad">${x.e.atraso}d</span>`:""}</td><td><b>${esc(cl.nome)}</b>${ex(x.c)}</td><td>${esc(cl.telefone||"—")}</td><td class="num">${parcLbl(x)}</td><td class="num">${money(x.e.devido)}</td><td><div class="row"><button class="sm" data-act="cobrar" data-id="${x.c.id}" data-n="${x.p.n}">Mensagem</button><button class="sm pri" data-act="pagar" data-id="${x.c.id}" data-n="${x.p.n}">Receber</button></div></td></tr>`}).join("")}</tbody></table></div>`:`<div class="empty"><b>Nada para cobrar neste filtro</b>Troque a aba para ver outros vencimentos.</div>`}</section>`;
+  <section class="panel">${l.length?`<div class="tbl"><table><thead><tr><th>Vencimento</th><th>Cliente</th><th>Telefone</th><th class="num">Parcela</th><th class="num">Valor a cobrar</th><th></th></tr></thead><tbody>${l.map(x=>{const cl=cli(x.c.clienteId);return `<tr><td>${fdate(x.p.venc)}${x.e.atraso?` <span class="pill bad">${x.e.atraso}d</span>`:""}</td><td><b>${esc(cl.nome)}</b>${ex(x.c)}</td><td>${esc(cl.telefone||"—")}</td><td class="num">${parcLbl(x)}</td><td class="num">${money(x.e.devido)}</td><td><div class="row"><button class="sm" data-act="cobrar" data-id="${x.c.id}" data-n="${x.p.n}">Mensagem</button><button class="sm" data-act="${isSaldo(x.c)?"renegociar":"remarcar"}" data-id="${x.c.id}" data-n="${x.p.n}">Remarcar</button><button class="sm pri" data-act="pagar" data-id="${x.c.id}" data-n="${x.p.n}">Receber</button></div></td></tr>`}).join("")}</tbody></table></div>`:`<div class="empty"><b>Nada para cobrar neste filtro</b>Troque a aba para ver outros vencimentos.</div>`}</section>`;
 };
 const somaTipo=(l,t)=>r2(l.filter(x=>x.tipo===t).reduce((a,x)=>a+(+x.valor||0),0));
 const soma=(l,f)=>r2(l.reduce((a,x)=>a+(+f(x)||0),0));
@@ -828,7 +828,8 @@ function verContrato(id){
     const capJur=dv.length?`<td class="num">${money(r2(dv.reduce((a,x)=>a+x.capital,0)))}</td><td class="num">${money(r2(dv.reduce((a,x)=>a+x.juros,0)))}</td>`
       :`<td class="num muted" title="Previsto">${money(r2(p.valor-jPrev))}</td><td class="num muted" title="Previsto">${money(jPrev)}</td>`;
     const enc=!quitadaP(p)&&e.multa+e.mora>0?nota(`+ ${money(r2(e.multa+e.mora))} de multa e mora`):"";
-    return `<tr><td>${p.n}</td><td>${fdate(p.venc)}</td><td class="num">${money(p.valor)}${acr}${enc}</td>${capJur}<td class="num">${money(e.pago)}${rep}</td><td>${st}</td><td><div class="row">${!quitadaP(p)&&!c.cancelado?`<button class="sm pri" data-act="pagar" data-id="${c.id}" data-n="${p.n}">Receber</button><button class="sm" data-act="cobrar" data-id="${c.id}" data-n="${p.n}">Cobrar</button>`:""}${(p.pagamentos||[]).length?`<button class="sm" data-act="estornar" data-id="${c.id}" data-n="${p.n}">Estornar</button>`:""}</div></td></tr>`}).join("")}</tbody></table></div></section>
+    const rem=(p.remarcacoes||[]).length?`<div class="muted" style="font-size:12px;line-height:1.35;max-width:170px;white-space:normal">remarcada (era ${fdate(p.remarcacoes[0].de)})${p.remarcacoes.at(-1).motivo?" · "+esc(p.remarcacoes.at(-1).motivo):""}</div>`:"";
+    return `<tr><td>${p.n}</td><td>${fdate(p.venc)}${rem}</td><td class="num">${money(p.valor)}${acr}${enc}</td>${capJur}<td class="num">${money(e.pago)}${rep}</td><td>${st}</td><td><div class="row">${!quitadaP(p)&&!c.cancelado?`<button class="sm pri" data-act="pagar" data-id="${c.id}" data-n="${p.n}">Receber</button><button class="sm" data-act="cobrar" data-id="${c.id}" data-n="${p.n}">Cobrar</button>${c.pendente?"":`<button class="sm" data-act="remarcar" data-id="${c.id}" data-n="${p.n}">Remarcar</button>`}`:""}${(p.pagamentos||[]).length?`<button class="sm" data-act="estornar" data-id="${c.id}" data-n="${p.n}">Estornar</button>`:""}</div></td></tr>`}).join("")}</tbody></table></div></section>
   <div class="row">${!c.cancelado&&statusC(c)!=="quitado"?`${btnInad(c)}<button data-act="cancelarC" data-id="${id}">Cancelar contrato</button>`:""}<button class="danger" data-act="delContrato" data-id="${id}">Excluir contrato</button><button data-act="verCliente" data-id="${c.clienteId}">Ver cliente</button></div>`);
 }
 
@@ -1105,6 +1106,23 @@ function formRenegociar(cid){
     if(d.para===c2.vencimento){closeTop();return}
     try{await upd("contratos",cid,{vencimento:d.para,renegociacoes:[...(c2.renegociacoes||[]),{data:today(),de:c2.vencimento,para:d.para,motivo:d.motivo||""}]});closeTop();toast("Vencimento alterado");setTimeout(()=>verContrato(cid),300)}catch(_){}};
 }
+// Remarcar o vencimento de uma parcela (o cliente pediu para pagar outro dia): muda só esta parcela, guarda de quando
+// para quando e o motivo. Multa e mora passam a contar da data nova, e as cobranças e lembretes seguem a data nova.
+function formRemarcar(cid,n){
+  const c=S.contratos.find(x=>x.id===cid),p=c&&(c.parcelas||[]).find(x=>x.n===n);if(!p||quitadaP(p))return;
+  const ant=(p.remarcacoes||[]).length?`<div class="muted" style="font-size:12.5px">Já remarcada: ${p.remarcacoes.map(r=>`${fdate(r.de)} → ${fdate(r.para)}${r.por?" por "+esc(r.por):""}`).join("; ")}</div>`:"";
+  openModal(`<h3>Remarcar parcela ${n}/${c.parcelas.length} · ${esc(cli(c.clienteId).nome)}</h3>
+  <div class="muted">Vencimento atual: ${fdate(p.venc)}. Muda só esta parcela; as outras continuam nas datas delas. A multa e a mora passam a contar da data nova.</div>${ant}
+  <form id="fRem" class="form"><label class="f">Novo vencimento<input name="para" type="date" required value="${addDays(p.venc<today()?today():p.venc,5)}"></label>
+  <label class="f">Motivo<input name="motivo" maxlength="300" placeholder="Ex.: pediu para pagar dia 30"></label>
+  <div class="row end full"><button type="button" data-act="close">Cancelar</button><button class="pri" type="submit">Remarcar</button></div></form>`);
+  $("#fRem").onsubmit=async e=>{e.preventDefault();const d=formData(e.target),c2=S.contratos.find(x=>x.id===cid)||c,p2=(c2.parcelas||[]).find(x=>x.n===n); // o contrato como está agora
+    if(!p2||quitadaP(p2)){closeTop();toast("Esta parcela já foi paga.");return}
+    if(d.para===p2.venc){closeTop();return}
+    const r={de:p2.venc,para:d.para,em:new Date().toISOString(),por:eu().nome||"",motivo:(d.motivo||"").trim()};
+    try{await upd("contratos",cid,{parcelas:c2.parcelas.map(x=>x.n===n?{...x,venc:d.para,remarcacoes:[...(x.remarcacoes||[]),r]}:x)});
+      closeTop();toast(`Parcela ${n} remarcada para ${fdate(d.para)}`);setTimeout(()=>verContrato(cid),300)}catch(_){}};
+}
 function estornar(cid,n){
   const c=S.contratos.find(x=>x.id===cid),p=c&&c.parcelas.find(x=>x.n===n);if(!p||!(p.pagamentos||[]).length)return;
   const last=p.pagamentos.at(-1);
@@ -1172,6 +1190,7 @@ document.addEventListener("click",async e=>{
     case"estornar":estornar(id,n);break;
     case"estornarSaldo":estornarSaldo(id);break;
     case"renegociar":formRenegociar(id);break;
+    case"remarcar":formRemarcar(id,n);break;
     case"marcarInad":formMarcarInad(id);break;
     case"desmarcarInad":confirmar("Tirar este contrato da inadimplência? Ele só volta para a lista se passar do corte de dias.",async()=>{try{await upd("contratos",id,{inad:null});toast("Marcação removida");setTimeout(()=>verContrato(id),300)}catch(_){}},"Tirar");break;
     case"novoLanc":formLanc();break;

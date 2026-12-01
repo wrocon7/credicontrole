@@ -265,6 +265,10 @@ O script cria o usuário `volume@teste.local` e grava a senha em `login-volume.t
 - **CPF único:** gravar cliente novo, ou trocar o CPF de uma ficha, com um CPF que já existe dá 409 com o nome e a rota
   do dono ("Este CPF já está cadastrado: NOME (Rota 2)"). O pré-cadastro público continua entrando, com o aviso na
   observação (agora com a rota). Fichas antigas duplicadas continuam salvando enquanto o CPF não mudar.
+- **Remarcar parcela (dez/2026):** botão "Remarcar" na tabela de parcelas e nas abas de Cobranças (no saldo devedor abre
+  "Renegociar vencimento"). Muda só o `venc` da parcela e acrescenta `remarcacoes: [{de, para, em, por, motivo}]`.
+  O operador pode, desde que a parcela esteja em aberto e a nova remarcação tenha `de` = data antiga e `para` = data
+  nova; as remarcações anteriores não podem ser alteradas.
 - **Capital pela tabela do contrato (nov/2026):** o capital previsto de cada parcela segue a tabela Price (amortização
   crescente; a última fecha o valor emprestado), "só juros" põe todo o capital na última e juros simples divide igual.
   Na janela Receber, o **capital vem preenchido e fixo**, o juros é digitado e o **valor recebido é a soma** (campo só de

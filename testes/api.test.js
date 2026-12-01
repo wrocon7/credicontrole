@@ -173,6 +173,18 @@ try {
   confere("operador não estorna parcela", (await chama("PATCH", k2, { parcelas: [{ ...p1, pagamentos: [] }] }, opc)).status === 403);
   confere("operador não quita parcela sem lançar o pagamento", (await chama("PATCH", k2, { parcelas: [{ ...p1, quitada: true }] }, opc)).status === 403);
   confere("operador quita parcela lançando o pagamento", (await chama("PATCH", k2, { parcelas: [{ ...p1, pagamentos: [...p1.pagamentos, { data: "2026-02-11", valor: 320, txId: "t2" }], quitada: true }] }, opc)).status === 200);
+  // remarcar o vencimento de uma parcela: o operador muda só a parcela em aberto, registrando de quando para quando
+  const k5 = "/api/doc/contratos/k5", r1 = { n: 1, venc: "2026-02-25", valor: 200, pagamentos: [] }, r2 = { n: 2, venc: "2026-03-25", valor: 200, pagamentos: [] };
+  await chama("PUT", k5, { clienteId: "cx", valor: 300, taxa: 10, modalidade: "simples", dataContrato: "2026-01-25", multa: 2, mora: 0.33, parcelas: [r1, r2] }, adm);
+  const rem = { de: "2026-02-25", para: "2026-03-02", em: "2026-02-25T12:00:00Z", por: "Operador Teste", motivo: "pediu para pagar dia 2" };
+  confere("operador não muda o vencimento sem registrar a remarcação", (await chama("PATCH", k5, { parcelas: [{ ...r1, venc: "2026-03-02" }, r2] }, opc)).status === 403);
+  confere("operador não registra remarcação com datas que não batem", (await chama("PATCH", k5, { parcelas: [{ ...r1, venc: "2026-03-05", remarcacoes: [rem] }, r2] }, opc)).status === 403);
+  confere("remarcação com motivo grande demais é recusada", (await chama("PATCH", k5, { parcelas: [{ ...r1, venc: "2026-03-02", remarcacoes: [{ ...rem, motivo: "x".repeat(301) }] }, r2] }, opc)).status === 400);
+  const remOk = await chama("PATCH", k5, { parcelas: [{ ...r1, venc: "2026-03-02", remarcacoes: [rem] }, r2] }, opc);
+  confere("operador remarca o vencimento de uma parcela em aberto", remOk.status === 200 && (await docs()).find(d => d.id === "k5").dados.parcelas[1].venc === "2026-03-25", JSON.stringify(remOk.json));
+  confere("operador não apaga uma remarcação já feita", (await chama("PATCH", k5, { parcelas: [{ ...r1, venc: "2026-02-25" }, r2] }, opc)).status === 403);
+  await chama("PATCH", k5, { parcelas: [{ ...r1, venc: "2026-03-02", remarcacoes: [rem], quitada: true, pagamentos: [{ data: "2026-03-02", valor: 200, txId: "tr" }] }, r2] }, adm);
+  confere("parcela paga não é remarcada", (await chama("PATCH", k5, { parcelas: [{ ...r1, venc: "2026-03-09", remarcacoes: [rem, { ...rem, de: "2026-03-02", para: "2026-03-09" }], quitada: true, pagamentos: [{ data: "2026-03-02", valor: 200, txId: "tr" }] }, r2] }, opc)).status === 403);
   // pagamento a menor: o que faltou vai para a próxima parcela, com motivo e juros
   const q1 = { n: 1, venc: "2026-02-10", valor: 200, pagamentos: [] }, q2 = { n: 2, venc: "2026-03-10", valor: 200, pagamentos: [] };
   const k4 = "/api/doc/contratos/k4";

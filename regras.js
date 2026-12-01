@@ -52,7 +52,12 @@ export function proibido(u, op, col, antes, novo, opc = {}) {
     if (ap.length !== np.length) return "Só o administrador altera as parcelas de um contrato.";
     for (let i = 0; i < ap.length; i++) {
       const p = ap[i], q = np[i] || {}, pp = p.pagamentos || [], qp = q.pagamentos || [];
-      if (p.n !== q.n || p.venc !== q.venc) return "Só o administrador altera as parcelas de um contrato.";
+      if (p.n !== q.n) return "Só o administrador altera as parcelas de um contrato.";
+      // remarcar o vencimento de uma parcela em aberto: só junto com o registro da remarcação (de → para), sem mexer nas anteriores
+      const ar = p.remarcacoes || [], nr = q.remarcacoes || [], rm = nr[ar.length];
+      if (ar.some((x, j) => !igual(x, nr[j]))) return "Só o administrador altera as parcelas de um contrato.";
+      if (p.venc !== q.venc ? (p.quitada || nr.length !== ar.length + 1 || rm.de !== p.venc || rm.para !== q.venc) : nr.length !== ar.length)
+        return "Só dá para remarcar o vencimento de uma parcela em aberto, registrando a remarcação.";
       // pagamento a menor: o valor da parcela só muda pelo que foi repassado junto com um pagamento novo
       const aa = p.acrescimos || [], na = q.acrescimos || [];
       if (aa.some((x, j) => !igual(x, na[j]))) return "Só o administrador altera as parcelas de um contrato.";
@@ -104,6 +109,8 @@ export function invalido(col, id, d) {
           return "Pagamento inválido: juros e capital precisam somar o valor recebido.";
         if (!Array.isArray(p.acrescimos ?? []) || (p.acrescimos || []).some(x => !x || !numero(x.valor) || x.valor < 0 || !numero(x.juros) || x.juros < 0 || !Number.isInteger(x.de) || (x.capital != null && (!numero(x.capital) || x.capital < 0 || x.capital > x.valor + 0.01))))
           return "Acréscimo de parcela inválido.";
+        if (!Array.isArray(p.remarcacoes ?? []) || (p.remarcacoes || []).some(x => !x || !dataISO(x.de) || !dataISO(x.para) || typeof (x.motivo ?? "") !== "string" || (x.motivo || "").length > 300))
+          return "Remarcação de vencimento inválida.";
       }
     } else return "Modalidade de contrato inválida.";
   }
