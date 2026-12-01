@@ -259,6 +259,12 @@ O script cria o usuário `volume@teste.local` e grava a senha em `login-volume.t
   `lancadoPor`, sem lançar a saída no caixa; a saída entra em "Confirmar Pix", igual ao contrato do operador.
 - **Rota do link de pré-cadastro:** o link copiado pelo operador leva `?f=<rota dele>`; o servidor aceita a rota se ela
   estiver em Configurações **ou** for a rota de um usuário ativo (sem diferença de maiúsculas). Rota desconhecida fica vazia.
+- **Operador consulta clientes de outras rotas (dez/2026):** `visaoDoOperador` passa a mandar as fichas de clientes das
+  outras rotas (menos pré-cadastros); contratos, transações e avisos de outras rotas continuam fora. A foto também abre.
+  Alterar, excluir ou lançar contrato para cliente de outra rota segue recusado no servidor ("Este cliente é de outra rota").
+- **CPF único:** gravar cliente novo, ou trocar o CPF de uma ficha, com um CPF que já existe dá 409 com o nome e a rota
+  do dono ("Este CPF já está cadastrado: NOME (Rota 2)"). O pré-cadastro público continua entrando, com o aviso na
+  observação (agora com a rota). Fichas antigas duplicadas continuam salvando enquanto o CPF não mudar.
 - **Capital pela tabela do contrato (nov/2026):** o capital previsto de cada parcela segue a tabela Price (amortização
   crescente; a última fecha o valor emprestado), "só juros" põe todo o capital na última e juros simples divide igual.
   Na janela Receber, o **capital vem preenchido e fixo**, o juros é digitado e o **valor recebido é a soma** (campo só de

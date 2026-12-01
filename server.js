@@ -189,14 +189,15 @@ app.post("/api/minha-senha", exige(null, true), assincrono(async (req, res) => {
 }));
 
 /* ---------- dados da carteira ---------- */
-// O operador recebe só o que é da própria rota: clientes, contratos, pagamentos e caixa das outras rotas não saem do servidor.
+// O operador recebe o que é da própria rota. Das outras rotas, só a ficha dos clientes (para consulta, sem poder
+// alterar); pré-cadastros, contratos, pagamentos e caixa das outras rotas não saem do servidor.
 async function visaoDoOperador(u, lista, completa) {
   const rotas = await db.rotasDosClientes(), minha = id => !!u.rota && rotas.get(id) === u.rota;
   const some = d => (completa ? null : { colecao: d.colecao, id: d.id, dados: {}, excluido: true, versao: d.versao });
   return lista.map(d => {
     if (d.excluido || d.colecao === "config") return d;
     if (d.colecao === "clientes") {
-      return minha(d.id) ? d : some(d);
+      return minha(d.id) || d.dados.status !== "pre" ? d : some(d);
     }
     return d.dados.clienteId && minha(d.dados.clienteId) ? d : some(d);
   }).filter(Boolean);
@@ -259,6 +260,11 @@ async function aplica(q, u, { op, col, id, dados, base }, opc = {}) {
   const problema = novo && invalido(col, id, novo);
   if (problema) throw recusa(400, problema);
   if (col === "clientes" && !antes && novo) { const f = faltamNoCliente(novo); if (f.length) throw recusa(400, `Preencha: ${f.join(", ")}.`); }
+  // o mesmo CPF não entra duas vezes: diz de quem é e em que rota está (fichas antigas sem mudança no CPF passam)
+  if (col === "clientes" && novo && (!antes || (novo.cpf || "") !== (antes.cpf || ""))) {
+    const ja = await db.clientePorCpf(String(novo.cpf || "").replace(/\D/g, ""), { q, exceto: id });
+    if (ja) throw recusa(409, `Este CPF já está cadastrado: ${ja.nome} (${ja.rota || "sem rota"}${ja.status === "pre" ? ", pré-cadastro" : ""}).`);
+  }
   // CPF trocado numa ficha que já existe também precisa ter os dígitos certos (fichas antigas sem mudança no CPF passam)
   if (col === "clientes" && antes && novo && (novo.cpf || "") !== (antes.cpf || "") && !cpfValido(String(novo.cpf || "").replace(/\D/g, "")))
     throw recusa(400, "CPF inválido: confira os números.");
@@ -292,7 +298,7 @@ app.patch("/api/doc/:col/:id", exige(), escrita("mesclar"));
 app.delete("/api/doc/:col/:id", exige(), escrita("excluir"));
 app.get("/api/foto/:id", exige(), assincrono(async (req, res) => {
   const c = await db.ler("clientes", req.params.id);
-  if (!c || (req.u.papel !== "admin" && (c.rota || "") !== req.u.rota)) return res.status(404).json({ erro: "Não encontrado." });
+  if (!c || (req.u.papel !== "admin" && (c.rota || "") !== req.u.rota && c.status === "pre")) return res.status(404).json({ erro: "Não encontrado." });
   const f = await db.fotos.ler(req.params.id);
   if (!f) return res.status(404).json({ erro: "Não encontrado." });
   res.set({ "Content-Type": "image/jpeg", "Cache-Control": "private, no-store" }).send(Buffer.from(f.jpeg));
@@ -464,7 +470,7 @@ app.post("/api/publico/precadastro", assincrono(async (req, res) => {
     endereco, cep, logradouro: d.logradouro, numero: d.numero, bairro: d.bairro, cidade: d.cidade, uf: d.uf,
     profissao: d.profissao, empresa: d.empresa, enderecoTrabalho: d.enderecoTrabalho, tempoRegistro: d.tempoRegistro, renda: d.renda,
     referencias, franquia: t(b.franquia, 30), rota, origem: "link", semLembrete: b.aceitaWhatsapp !== true,
-    obs: ja ? `Atenção: este CPF já está cadastrado (${ja.nome}).` : "",
+    obs: ja ? `Atenção: este CPF já está cadastrado (${ja.nome}, ${ja.rota || "sem rota"}).` : "",
     status: "pre", criadoEm: agora, aceitePrivacidadeEm: agora, foto: true, fotoEm: fotoEm || agora,
   });
   await db.fotos.gravar(id, foto, fotoEm || agora);

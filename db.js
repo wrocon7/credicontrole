@@ -143,10 +143,10 @@ export async function rotasDosClientes() {
   return new Map(r.rows.map(x => [x.id, x.rota]));
 }
 
-export async function clientePorCpf(cpfDigitos) {
-  const r = await pool.query(
-    "select id, dados from docs where colecao = 'clientes' and not excluido and regexp_replace(dados->>'cpf', '[^0-9]', '', 'g') = $1 limit 1",
-    [cpfDigitos]);
+export async function clientePorCpf(cpfDigitos, { q = pool, exceto = "" } = {}) {
+  const r = await q.query(
+    "select id, dados from docs where colecao = 'clientes' and not excluido and id <> $2 and regexp_replace(dados->>'cpf', '[^0-9]', '', 'g') = $1 limit 1",
+    [cpfDigitos, exceto]);
   return r.rows[0] ? { id: r.rows[0].id, ...r.rows[0].dados } : null;
 }
 

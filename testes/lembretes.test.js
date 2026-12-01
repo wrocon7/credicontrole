@@ -55,10 +55,12 @@ try {
   const grava = (col, id, dados) => chama("PUT", `/api/doc/${col}/${id}`, dados, adm);
   const FICHA = { cpf: "529.982.247-25", rg: "1234567 SPTC/ES", endereco: "RUA A, 1 · CENTRO · SERRA/ES", profissao: "CAIXA", empresa: "LOJA X",
     enderecoTrabalho: "RUA B, 2, CENTRO, SERRA", tempoRegistro: "1 ANO", renda: 2000, referencias: "ANA (MÃE) — (27) 98888-0000\nRUI (PAI) — (27) 97777-0000" };
-  await grava("clientes", "c1", { ...FICHA, nome: "Ana Souza", telefone: "(27) 99999-1234", status: "ativo" });
-  await grava("clientes", "c2", { ...FICHA, nome: "Bia Lima", telefone: "(27) 98888-0000", status: "ativo" });
-  await grava("clientes", "c3", { ...FICHA, nome: "Caio Reis", telefone: "(27) 97777-1111", status: "ativo", semLembrete: true });
-  await grava("clientes", "c4", { ...FICHA, nome: "Davi Melo", telefone: "(27) 90000-0000", status: "ativo" });
+  const cpfDe = b => { const d = String(b).padStart(9, "0").split("").map(Number); for (const n of [9, 10]) { let t = 0; for (let i = 0; i < n; i++) t += d[i] * (n + 1 - i); const r = t * 10 % 11; d.push(r === 10 ? 0 : r); } const s = d.join(""); return `${s.slice(0, 3)}.${s.slice(3, 6)}.${s.slice(6, 9)}-${s.slice(9)}`; };
+  let nCpf = 200000000; const ficha = () => ({ ...FICHA, cpf: cpfDe(nCpf++) }); // cada ficha com um CPF diferente: o servidor não aceita CPF repetido
+  await grava("clientes", "c1", { ...ficha(), nome: "Ana Souza", telefone: "(27) 99999-1234", status: "ativo" });
+  await grava("clientes", "c2", { ...ficha(), nome: "Bia Lima", telefone: "(27) 98888-0000", status: "ativo" });
+  await grava("clientes", "c3", { ...ficha(), nome: "Caio Reis", telefone: "(27) 97777-1111", status: "ativo", semLembrete: true });
+  await grava("clientes", "c4", { ...ficha(), nome: "Davi Melo", telefone: "(27) 90000-0000", status: "ativo" });
   await chama("PATCH", "/api/doc/clientes/c4", { telefone: "" }, adm); // ficha antiga sem celular
   const saldo = (cli, venc, extra = {}) => ({ clienteId: cli, valor: 1000, taxa: 30, modalidade: "saldo", dataContrato: k.addDays(hoje, -10), vencimento: venc, movimentos: [], ...extra });
   await grava("contratos", "k1", saldo("c1", amanha));                                    // amanhã: 1000 × (1 + 1% × 11 dias) = 1.110,00
