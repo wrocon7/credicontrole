@@ -45,6 +45,7 @@ export function proibido(u, op, col, antes, novo, opc = {}) {
     if (!opc.operadorRecebe && pagamentos(novo) > pagamentos(antes)) return baixa;
     if (!!novo.cancelado !== !!antes.cancelado) return "Só o administrador cancela ou reativa contratos.";
     if (FIXOS_CONTRATO.some(k => !igual(antes[k], novo[k]))) return "Só o administrador altera valor, taxa ou datas de um contrato.";
+    if (!igual(antes.comprovante, novo.comprovante)) return "O comprovante do Pix só muda pelo envio do arquivo.";
     const pagos = "Só o administrador estorna ou altera pagamentos já lançados.";
     const am = antes.movimentos || [], nm = novo.movimentos || [];
     if (am.some((m, i) => !igual(m, nm[i]))) return pagos;

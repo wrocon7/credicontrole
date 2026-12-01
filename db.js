@@ -65,6 +65,9 @@ export async function migrar() {
   // foto do cliente tirada na hora no pré-cadastro (JPEG); fica fora de docs para não pesar a lista que as telas baixam
   await pool.query(`create table if not exists fotos(
     cliente_id text primary key, jpeg bytea not null, tirada timestamptz, criado timestamptz not null default now())`);
+  // comprovante do Pix de cada contrato (foto ou PDF), também fora de docs
+  await pool.query(`create table if not exists comprovantes(
+    contrato_id text primary key, tipo text not null, dados bytea not null, criado timestamptz not null default now())`);
   await pool.query(`create table if not exists auditoria(
     id bigserial primary key, quando timestamptz not null default now(), usuario_id integer, usuario text,
     acao text not null, colecao text, doc_id text, antes jsonb, depois jsonb, ip text)`);
@@ -182,6 +185,14 @@ export const lembretes = {
     : {},
   recentes: async () => (await pool.query("select chave, quando, nome, telefone, valor, vencimento, status, erro from lembretes order by quando desc limit 100")).rows
     .map(r => ({ ...r, valor: r.valor === null ? null : Number(r.valor) })),
+};
+
+export const comprovantes = {
+  gravar: async (id, tipo, dados, q = pool) => q.query(
+    "insert into comprovantes (contrato_id, tipo, dados) values ($1, $2, $3) on conflict (contrato_id) do update set tipo = excluded.tipo, dados = excluded.dados, criado = now()",
+    [id, tipo, dados]),
+  ler: async id => (await pool.query("select tipo, dados from comprovantes where contrato_id = $1", [id])).rows[0] || null,
+  apagar: async (id, q = pool) => q.query("delete from comprovantes where contrato_id = $1", [id]),
 };
 
 export const fotos = {

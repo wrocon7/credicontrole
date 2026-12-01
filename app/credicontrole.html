@@ -349,6 +349,10 @@ const parcLbl=x=>isSaldo(x.c)?"Saldo":`${x.p.n}/${x.c.parcelas.length}`;
 const corte=()=>Math.max(1,parseInt(cfg("corteDias"))||1);
 const emInad=x=>!!x.c.inad||x.e.atraso>=corte();
 const bannerInad=c=>c.inad&&!["quitado","cancelado"].includes(statusC(c))?`<div class="banner" style="background:var(--bad-soft);color:var(--bad);margin:0">Marcado como inadimplente em ${fdate(c.inad.em)}: ${esc(c.inad.motivo)}</div>`:"";
+// Comprovante do Pix: anexar (foto ou PDF), ver e mandar ao cliente pelo WhatsApp; trocar, só o administrador
+const blocoComp=c=>{const k=c.comprovante,ch=cli(c.clienteId).chavePix;
+  return `<div class="panel"><div class="body" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between"><div><b>Comprovante do Pix</b><div class="muted" style="font-size:12.5px">${k?`${k.tipo==="application/pdf"?"PDF anexado":"Imagem anexada"} em ${fdate(k.em.slice(0,10))}${k.por?" por "+esc(k.por):""}`:"Nenhum anexado ainda."}${ch?` · chave Pix do cliente: <b>${esc(ch)}</b>`:""}</div></div>
+  <div class="row">${k?`<a class="btn sm" href="/api/comprovante/${encodeURIComponent(c.id)}" target="_blank" rel="noopener">Ver</a><button class="sm pri" data-act="enviarComp" data-id="${c.id}">Enviar ao cliente</button>${souAdmin()?`<button class="sm" data-act="anexarComp" data-id="${c.id}">Trocar</button>`:""}`:`<button class="sm" data-act="anexarComp" data-id="${c.id}">Anexar comprovante</button>`}</div></div></div>`};
 const bannerPend=c=>c.pendente&&!c.cancelado?`<div class="banner" style="margin:0">Aguardando a confirmação do Pix${c.lancadoPor?" · lançado por "+esc(c.lancadoPor):""}. O contrato só passa a valer depois que o administrador confirmar. ${souAdmin()?`<button class="sm pri" data-act="confirmarPix" data-id="${c.id}">Confirmar Pix</button>`:""}</div>`:"";
 const btnInad=c=>c.inad?`<button data-act="desmarcarInad" data-id="${c.id}">Tirar da inadimplência</button>`:`<button data-act="marcarInad" data-id="${c.id}">Marcar inadimplente</button>`;
 const saldoContrato=c=>isSaldo(c)?extrato(c).saldoHoje:r2((c.parcelas||[]).filter(p=>!quitadaP(p)).reduce((a,p)=>a+r2(p.valor-pagoP(p)),0));
@@ -783,7 +787,7 @@ function verCliente(id){
   const cs=S.contratos.filter(k=>k.clienteId===id).sort((a,b)=>(b.dataContrato||"").localeCompare(a.dataContrato||""));
   openDrawer(`<div class="hd"><div><h2>${esc(c.nome)}${ex(c)}</h2><div class="muted">${c.status==="pre"?"Pré-cadastro":c.status==="bloqueado"?"Bloqueado":"Cliente ativo"}</div></div><button data-act="close" aria-label="Fechar">Fechar</button></div>
   ${c.foto?`<div class="panel"><div class="body" style="display:flex;gap:14px;align-items:center"><a href="/api/foto/${encodeURIComponent(id)}" target="_blank" rel="noopener"><img src="/api/foto/${encodeURIComponent(id)}" alt="Foto de ${esc(c.nome)}" style="width:120px;height:160px;object-fit:cover;border-radius:10px;border:1px solid var(--line)"></a><div class="muted">Foto tirada com a câmera no pré-cadastro${c.fotoEm?`<br>em ${fdate(c.fotoEm.slice(0,10))} às ${new Date(c.fotoEm).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})}`:""}<br><span style="font-size:12px">Clique na foto para ampliar.</span></div></div></div>`:""}
-  <div class="panel"><div class="body dl">${[["CPF",c.cpf],["RG",c.rg],["Telefone",c.telefone],["E-mail",c.email],["Endereço",c.endereco],["Indicação",c.indicacao],["Profissão",c.profissao],["Empresa",c.empresa],["Endereço do trabalho",c.enderecoTrabalho],["Tempo de carteira",c.tempoRegistro],["Renda mensal",c.renda?money(c.renda):""],["Rota",c.rota],["Origem",c.origem==="link"?"Link de pré-cadastro"+(c.franquia?" · "+c.franquia:""):"Cadastro manual"],["Lembretes no WhatsApp",c.semLembrete?"Não quer receber":"Recebe"],["Cadastrado em",fdate((c.criadoEm||"").slice(0,10))]].map(([k,v])=>`<div><span>${k}</span><b>${esc(v||"—")}</b></div>`).join("")}${c.referencias?`<div style="grid-column:1/-1;white-space:pre-line"><span>Contatos de referência</span>${esc(c.referencias)}</div>`:""}${c.obs?`<div style="grid-column:1/-1"><span>Observações</span>${esc(c.obs)}</div>`:""}</div></div>
+  <div class="panel"><div class="body dl">${[["CPF",c.cpf],["RG",c.rg],["Telefone",c.telefone],["E-mail",c.email],["Endereço",c.endereco],["Indicação",c.indicacao],["Profissão",c.profissao],["Empresa",c.empresa],["Endereço do trabalho",c.enderecoTrabalho],["Tempo de carteira",c.tempoRegistro],["Renda mensal",c.renda?money(c.renda):""],["Chave Pix",c.chavePix],["Rota",c.rota],["Origem",c.origem==="link"?"Link de pré-cadastro"+(c.franquia?" · "+c.franquia:""):"Cadastro manual"],["Lembretes no WhatsApp",c.semLembrete?"Não quer receber":"Recebe"],["Cadastrado em",fdate((c.criadoEm||"").slice(0,10))]].map(([k,v])=>`<div><span>${k}</span><b>${esc(v||"—")}</b></div>`).join("")}${c.referencias?`<div style="grid-column:1/-1;white-space:pre-line"><span>Contatos de referência</span>${esc(c.referencias)}</div>`:""}${c.obs?`<div style="grid-column:1/-1"><span>Observações</span>${esc(c.obs)}</div>`:""}</div></div>
   ${daMinhaRota(c)?"":`<div class="banner" style="margin:0">Cliente da ${esc(c.rota||"sem rota")}: você pode só consultar a ficha. Contratos e pagamentos ficam com a rota dele.</div>`}
   ${!daMinhaRota(c)?"":`<div class="row"><button data-act="editCliente" data-id="${id}">Editar dados</button>${c.status!=="pre"?`<button class="pri" data-act="novoContrato" data-cli="${id}">Novo contrato</button>`:`<button class="pri" data-act="aprovar" data-id="${id}">Aprovar cadastro</button>`}<button data-act="bloquear" data-id="${id}">${c.status==="bloqueado"?"Desbloquear":"Bloquear"}</button><button class="danger" data-act="delCliente" data-id="${id}">Excluir</button></div>
   <section class="panel"><header><h2>Contratos</h2></header>${conRows(cs)}</section>
@@ -805,7 +809,7 @@ function verContratoSaldo(c){
   const linhas=x.linhas.map((l,k)=>`<tr><td>${k+1}</td><td>${fdate(l.data)}<div class="muted">${l.tipo==="emprestimo"?"Empréstimo":"Pagamento"+(l.mov.forma?" · "+esc(l.mov.forma):"")}</div></td><td class="num">${l.dias}</td><td class="num">${l.tipo==="emprestimo"?"—":money(l.juros)}</td><td class="num" style="color:var(${l.tipo==="emprestimo"?"--fg":"--ok"})">${money(l.valor)}${l.mov?`<div class="muted" style="font-size:12px;line-height:1.3">juros ${money(l.pj)}<br>capital ${money(l.cap)}${l.perd?`<br>desconto ${money(l.perd)}`:""}</div>`:""}</td><td class="num">${money(Math.max(0,l.saldo))}</td><td>${l.mov&&k===x.linhas.length-1?`<button class="sm" data-act="estornarSaldo" data-id="${c.id}">Estornar</button>`:""}</td></tr>`).join("");
   const hoje=aberto?`<tr><td></td><td><i>Hoje, ${fdate(t)}</i><div class="muted">previsão, nada lançado</div></td><td class="num">${x.diasHoje}</td><td class="num">${money(x.jurosHoje)}</td><td class="num">—</td><td class="num"><b>${money(x.saldoHoje)}</b></td><td></td></tr>`:"";
   openDrawer(`<div class="hd"><div><h2>Contrato de ${esc(cl.nome)}${ex(c)}</h2><div class="row" style="margin-top:4px">${pillC(c)}<span class="muted">${MOD.saldo} · ${tx}% ao mês</span></div></div><button data-act="close">Fechar</button></div>
-  ${aberto&&atraso?`<div class="banner" style="background:var(--bad-soft);color:var(--bad);margin:0">Vencido há ${atraso} dia${atraso>1?"s":""} (venceu em ${fdate(c.vencimento)})${ren.length?` · renegociado ${ren.length}×`:""}</div>`:""}${bannerPend(c)}${bannerInad(c)}
+  ${aberto&&atraso?`<div class="banner" style="background:var(--bad-soft);color:var(--bad);margin:0">Vencido há ${atraso} dia${atraso>1?"s":""} (venceu em ${fdate(c.vencimento)})${ren.length?` · renegociado ${ren.length}×`:""}</div>`:""}${bannerPend(c)}${bannerInad(c)}${blocoComp(c)}
   <div class="kpis" style="grid-template-columns:repeat(2,minmax(0,1fr));margin:0">${kpi("Saldo devedor hoje",money(x.saldoHoje),x.quitado?"contrato quitado":"inclui "+money(x.jurosHoje)+" de juros",aberto&&atraso?"bad":"")}${kpi("Só os juros até hoje",money(x.jurosHoje),x.diasHoje+" dias desde "+fdate(x.ultima))}</div>
   <div class="panel"><div class="body dl">${[["Valor emprestado",money(c.valor)],["Taxa",`${tx}% ao mês · ${(x.taxaDia*100).toLocaleString("pt-BR",{maximumFractionDigits:3})}% ao dia`],["Data do contrato",fdate(c.dataContrato)],["Vencimento",fdate(c.vencimento)+(ren.length?` (reneg. ${ren.length}×)`:"")],["Total pago",money(x.pago)],["Juros pagos",money(x.jurosPagos)],["Capital pago",money(x.capitalPago)],...(x.perdoado?[["Desconto nos juros",money(x.perdoado)]]:[]),["Dias desde a última transação",days(x.ultima,t)]].map(([k,v])=>`<div><span>${k}</span><b>${v}</b></div>`).join("")}${c.obs?`<div style="grid-column:1/-1"><span>Observações</span>${esc(c.obs)}</div>`:""}</div></div>
   <section class="panel"><header><h2>Cronograma de transações</h2><span class="muted">juros = saldo × ${tx}% ÷ 30 × dias</span></header><div class="tbl"><table><thead><tr><th>#</th><th>Data</th><th class="num">Dias</th><th class="num">Juros do período</th><th class="num">Valor</th><th class="num">Saldo devedor</th><th></th></tr></thead><tbody>${linhas}${hoje}</tbody></table></div></section>
@@ -818,7 +822,7 @@ function verContrato(id){
   const cl=cli(c.clienteId),ps=c.parcelas||[];
   const totalC=r2(ps.reduce((a,p)=>a+p.valor,0)),pago=r2(ps.reduce((a,p)=>a+pagoP(p),0)),rp=resumoPags(c);
   openDrawer(`<div class="hd"><div><h2>Contrato de ${esc(cl.nome)}${ex(c)}</h2><div class="row" style="margin-top:4px">${pillC(c)}<span class="muted">${MOD[c.modalidade]} · ${PER[c.periodicidade]}</span></div></div><button data-act="close">Fechar</button></div>
-  ${bannerPend(c)}${bannerInad(c)}<div class="panel"><div class="body dl">${[["Valor emprestado",money(c.valor)],["Taxa",(+c.taxa).toLocaleString("pt-BR")+"% ao período"],["Total do contrato",money(totalC)],["Lucro previsto",money(totalC-c.valor)],["Já recebido",money(pago)],["Capital recebido",money(rp.capital)],["Juros recebidos",money(rp.juros)],["Capital em aberto",money(rp.capAberto)],["Saldo em aberto",money(saldoContrato(c))],["Data do contrato",fdate(c.dataContrato)],["Multa / mora",`${esc(c.multa)}% + ${esc(c.mora)}%/dia`]].map(([k,v])=>`<div><span>${k}</span><b>${v}</b></div>`).join("")}${c.obs?`<div style="grid-column:1/-1"><span>Observações</span>${esc(c.obs)}</div>`:""}</div></div>
+  ${bannerPend(c)}${bannerInad(c)}${blocoComp(c)}<div class="panel"><div class="body dl">${[["Valor emprestado",money(c.valor)],["Taxa",(+c.taxa).toLocaleString("pt-BR")+"% ao período"],["Total do contrato",money(totalC)],["Lucro previsto",money(totalC-c.valor)],["Já recebido",money(pago)],["Capital recebido",money(rp.capital)],["Juros recebidos",money(rp.juros)],["Capital em aberto",money(rp.capAberto)],["Saldo em aberto",money(saldoContrato(c))],["Data do contrato",fdate(c.dataContrato)],["Multa / mora",`${esc(c.multa)}% + ${esc(c.mora)}%/dia`]].map(([k,v])=>`<div><span>${k}</span><b>${v}</b></div>`).join("")}${c.obs?`<div style="grid-column:1/-1"><span>Observações</span>${esc(c.obs)}</div>`:""}</div></div>
   <section class="panel"><header><h2>Parcelas</h2><span class="muted" style="font-size:12.5px">Em cinza, a previsão: capital pela tabela do contrato e juros no resto da parcela. Depois do pagamento, aparece o que foi lançado.</span></header><div class="tbl"><table><thead><tr><th>#</th><th>Vencimento</th><th class="num">Valor</th><th class="num">Capital</th><th class="num">Juros</th><th class="num">Pago</th><th>Situação</th><th></th></tr></thead><tbody>${ps.map(p=>{const e=encargos(p,c);const st=quitadaP(p)?((p.pagamentos||[]).some(g=>g.repasse)?`<span class="pill warn">Paga a menor</span><div class="muted" style="font-size:12px;margin-top:2px">${fdate((p.pagamentos.at(-1)||{}).data)}</div>`:`<span class="pill ok">Paga ${fdate((p.pagamentos.at(-1)||{}).data)}</span>`):e.atraso?`<span class="pill bad">${e.atraso} dias</span>`:e.pago>0?'<span class="pill warn">Parcial</span>':'<span class="pill">Aberta</span>';
     const nota=t=>`<div class="muted" style="font-family:var(--f-body);font-size:12px;line-height:1.35;white-space:normal;min-width:150px;max-width:200px;margin-left:auto;margin-top:2px">${t}</div>`;
     const acr=(p.acrescimos||[]).map(a=>nota(`${a.valor?`+ ${money(a.valor)} da parcela ${a.de}`:""}${a.valor&&a.juros?" ":""}${a.juros?`+ ${money(a.juros)} de juros`:""}`)).join("");
@@ -863,6 +867,7 @@ function formCliente(c,pre){
     <label class="f full">Endereço residencial<input name="endereco" style="text-transform:uppercase" value="${esc(c.endereco)}"></label>
     <label class="f">Profissão<input name="profissao" style="text-transform:uppercase" value="${esc(c.profissao)}"></label>
     <label class="f">Nome da empresa<input name="empresa" style="text-transform:uppercase" value="${esc(c.empresa)}"></label>
+    <label class="f">Chave Pix<input name="chavePix" maxlength="140" autocomplete="off" placeholder="CPF, telefone, e-mail ou aleatória" value="${esc(c.chavePix)}"></label>
     <label class="f">Indicado por<input name="indicacao" style="text-transform:uppercase" value="${esc(c.indicacao)}"></label>
     <label class="f full">Endereço do local de trabalho<input name="enderecoTrabalho" style="text-transform:uppercase" value="${esc(c.enderecoTrabalho)}"></label>
     <label class="f">Tempo de carteira<input name="tempoRegistro" value="${esc(c.tempoRegistro)}"></label>
@@ -885,6 +890,7 @@ function formCliente(c,pre){
     const o={...c,...d,id:c.id||uid("cl"),status:c.status||(pre?"pre":"ativo"),criadoEm:c.criadoEm||new Date().toISOString()};
     o.renda=o.renda?+o.renda:null;
     for(const k of ["nome","rg","endereco","empresa","enderecoTrabalho","indicacao","profissao"])if(typeof o[k]==="string")o[k]=o[k].trim().replace(/\s+/g," ").toLocaleUpperCase("pt-BR"); // padrão do contrato
+    o.chavePix=String(o.chavePix||"").trim().slice(0,140);
     if(typeof o.referencias==="string")o.referencias=o.referencias.trim().toLocaleUpperCase("pt-BR"); // mantém uma referência por linha
     o.semLembrete=d.semLembrete==="on"; // caixa desmarcada não vem no formulário
     try{await put("clientes",o);closeTop();toast(c.id?"Cliente atualizado":"Cliente cadastrado");if($(".drawer"))verCliente(o.id)}catch(_){}};
@@ -956,14 +962,49 @@ function formContrato(cliId){
 function formConfirmarPix(cid){
   const c=S.contratos.find(x=>x.id===cid);if(!c||!c.pendente)return;
   openModal(`<h3>Confirmar Pix · ${esc(cli(c.clienteId).nome)}</h3><div class="muted">Confirme depois de enviar ${money(c.valor)} ao cliente. O contrato passa a valer na data do Pix, e a saída entra no caixa.</div>
+  ${cli(c.clienteId).chavePix?`<div class="calc"><div><span>Chave Pix do cliente</span><b>${esc(cli(c.clienteId).chavePix)}</b></div><div><span></span><button type="button" class="sm" id="cpPix">Copiar chave</button></div></div>`:`<div class="muted" style="font-size:12.5px">O cliente não tem chave Pix na ficha.</div>`}
   <form id="fPix" class="form"><label class="f">Data do Pix<input name="data" type="date" required value="${today()}"></label>
   <label class="f">Forma<select name="forma"><option>Pix</option><option>Dinheiro</option><option>Transferência</option></select></label>
+  <label class="f full">Comprovante do Pix (foto ou PDF, opcional)<input name="comp" type="file" accept="image/*,application/pdf"></label>
   <div class="row end full"><button type="button" data-act="close">Cancelar</button><button class="pri" type="submit">Confirmar e ativar</button></div></form>`);
-  $("#fPix").onsubmit=async e=>{e.preventDefault();const d=formData(e.target),c2=S.contratos.find(x=>x.id===cid); // o contrato como está agora
+  if($("#cpPix"))$("#cpPix").onclick=()=>navigator.clipboard?.writeText(cli(c.clienteId).chavePix).then(()=>toast("Chave Pix copiada"));
+  $("#fPix").onsubmit=async e=>{e.preventDefault();const d=formData(e.target),arq=e.target.elements.comp.files[0],c2=S.contratos.find(x=>x.id===cid); // o contrato como está agora
     if(!c2||!c2.pendente){closeTop();toast("Este contrato já foi confirmado.");return}
     try{await gravaJuntos([{op:"mesclar",col:"contratos",id:cid,dados:{pendente:false,dataContrato:d.data,confirmadoEm:new Date().toISOString(),confirmadoPor:eu().nome||""}},
         {op:"gravar",col:"transacoes",id:uid("tx"),dados:{tipo:"saida",valor:c2.valor,data:d.data,categoria:"Empréstimo concedido",descricao:"Empréstimo para "+cli(c2.clienteId).nome,forma:d.forma,contratoId:cid,clienteId:c2.clienteId,rota:rotaCli(c2.clienteId),criadoEm:new Date().toISOString()}}]);
-      closeTop();toast("Pix confirmado: contrato ativo");setTimeout(()=>verContrato(cid),300)}catch(_){}};
+      closeTop();toast("Pix confirmado: contrato ativo");if(arq)await subirComp(cid,arq);setTimeout(()=>verContrato(cid),300)}catch(_){}};
+}
+// Manda o comprovante ao servidor. Foto grande (câmera) é reduzida para JPEG antes; PDF vai como está (até 3 MB).
+async function subirComp(cid,arq){
+  try{
+    let corpo=arq,tipo=arq.type;
+    if(/^image\//.test(tipo)&&(arq.size>1.5e6||!["image/jpeg","image/png"].includes(tipo))){
+      const img=await createImageBitmap(arq),k=Math.min(1,1800/Math.max(img.width,img.height)),cv=document.createElement("canvas");
+      cv.width=Math.round(img.width*k);cv.height=Math.round(img.height*k);cv.getContext("2d").drawImage(img,0,0,cv.width,cv.height);
+      corpo=await new Promise(r=>cv.toBlob(r,"image/jpeg",0.85));tipo="image/jpeg"}
+    if(corpo.size>3e6){toast("Arquivo grande demais: o limite é 3 MB.");return false}
+    const r=await fetch("/api/comprovante/"+encodeURIComponent(cid),{method:"POST",headers:{"Content-Type":tipo},body:corpo}),j=await r.json().catch(()=>({}));
+    if(!r.ok){toast("Comprovante não foi salvo: "+(j.erro||"erro "+r.status));return false}
+    await db.atualiza?.();toast("Comprovante anexado");return true
+  }catch(e){toast("Comprovante não foi salvo: "+e.message);return false}
+}
+function anexarComp(cid){
+  const inp=document.createElement("input");inp.type="file";inp.accept="image/*,application/pdf";
+  inp.onchange=async()=>{const f=inp.files[0];if(f&&await subirComp(cid,f))setTimeout(()=>verContrato(cid),300)};inp.click();
+}
+// Mandar o comprovante ao cliente: no celular, Compartilhar entrega o arquivo direto no WhatsApp; no computador,
+// abre a conversa com a mensagem e o arquivo é baixado para anexar (o WhatsApp não recebe arquivo por link).
+function enviarComp(cid){
+  const c=S.contratos.find(x=>x.id===cid);if(!c||!c.comprovante)return;
+  const cl=cli(c.clienteId),txt=`Olá ${(cl.nome||"").split(" ")[0]}, tudo bem? Segue o comprovante do Pix de ${money(c.valor)} referente ao seu empréstimo. Qualquer dúvida estou à disposição.`;
+  const tel=String(cl.telefone||"").replace(/\D/g,""),full=tel.length>=10&&tel.length<=11?"55"+tel:tel,url="/api/comprovante/"+encodeURIComponent(cid);
+  const ext={"image/jpeg":"jpg","image/png":"png","application/pdf":"pdf"}[c.comprovante.tipo]||"bin";
+  const podeComp=/Android|iPhone|iPad/i.test(navigator.userAgent)&&!!navigator.canShare&&navigator.canShare({files:[new File(["x"],"t."+ext,{type:c.comprovante.tipo})]});
+  openModal(`<h3>Enviar comprovante · ${esc(cl.nome)}</h3><div class="muted">${esc(cl.telefone||"sem telefone")}</div><div class="msgbox" id="msgTxt">${esc(txt)}</div>
+  ${podeComp?'<p class="muted" style="margin:0;font-size:12.5px">Toque em <b>Compartilhar</b> e escolha o WhatsApp: o comprovante vai junto com a mensagem.</p>':'<p class="muted" style="margin:0;font-size:12.5px">Clique em <b>Baixar comprovante</b>, depois em <b>Abrir no WhatsApp</b>, e anexe (ou arraste) o arquivo baixado na conversa.</p>'}
+  <div class="row end"><button data-act="close">Fechar</button>${podeComp?'<button class="pri" id="shComp">Compartilhar</button>':`<a class="btn" href="${url}?baixar=1" download>Baixar comprovante</a>${full?`<a class="btn pri" target="_blank" rel="noopener" href="https://wa.me/${full}?text=${encodeURIComponent(txt)}">Abrir no WhatsApp</a>`:""}`}</div>`);
+  if(podeComp){const arq=fetch(url).then(r=>r.ok?r.blob():Promise.reject(new Error("erro "+r.status))).then(b=>new File([b],"comprovante-pix."+ext,{type:c.comprovante.tipo}));
+    $("#shComp").onclick=async()=>{try{await navigator.share({files:[await arq],text:txt})}catch(e){if(e.name!=="AbortError")toast("Não deu para compartilhar: "+e.message)}}}
 }
 function formPagar(cid,n){
   const c=S.contratos.find(x=>x.id===cid),p=c&&c.parcelas.find(x=>x.n===n);if(!p)return;
@@ -1191,6 +1232,8 @@ document.addEventListener("click",async e=>{
     case"estornarSaldo":estornarSaldo(id);break;
     case"renegociar":formRenegociar(id);break;
     case"remarcar":formRemarcar(id,n);break;
+    case"anexarComp":anexarComp(id);break;
+    case"enviarComp":enviarComp(id);break;
     case"marcarInad":formMarcarInad(id);break;
     case"desmarcarInad":confirmar("Tirar este contrato da inadimplência? Ele só volta para a lista se passar do corte de dias.",async()=>{try{await upd("contratos",id,{inad:null});toast("Marcação removida");setTimeout(()=>verContrato(id),300)}catch(_){}},"Tirar");break;
     case"novoLanc":formLanc();break;

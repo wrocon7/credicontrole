@@ -269,6 +269,12 @@ O script cria o usuário `volume@teste.local` e grava a senha em `login-volume.t
   "Renegociar vencimento"). Muda só o `venc` da parcela e acrescenta `remarcacoes: [{de, para, em, por, motivo}]`.
   O operador pode, desde que a parcela esteja em aberto e a nova remarcação tenha `de` = data antiga e `para` = data
   nova; as remarcações anteriores não podem ser alteradas.
+- **Comprovante do Pix e chave Pix (dez/2026):** tabela nova `comprovantes` (criada sozinha ao subir). `POST
+  /api/comprovante/:id` recebe o próprio arquivo (JPEG, PNG ou PDF, conferido pelos primeiros bytes, até 3 MB) e grava
+  `comprovante: {tipo, tamanho, em, por}` no contrato; `GET` devolve o arquivo (`?baixar=1` para download; o PDF tem
+  CSP própria para abrir no visualizador). Vê e anexa quem vê o contrato; trocar, só o administrador (auditado). O campo
+  `comprovante` não muda pela API de documentos. Excluir o contrato apaga o comprovante. A cópia de segurança (JSON)
+  **não** inclui os comprovantes, como as fotos. Clientes ganham `chavePix` (opcional, também no pré-cadastro público).
 - **Capital pela tabela do contrato (nov/2026):** o capital previsto de cada parcela segue a tabela Price (amortização
   crescente; a última fecha o valor emprestado), "só juros" põe todo o capital na última e juros simples divide igual.
   Na janela Receber, o **capital vem preenchido e fixo**, o juros é digitado e o **valor recebido é a soma** (campo só de

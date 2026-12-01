@@ -185,6 +185,20 @@ try {
   confere("operador não apaga uma remarcação já feita", (await chama("PATCH", k5, { parcelas: [{ ...r1, venc: "2026-02-25" }, r2] }, opc)).status === 403);
   await chama("PATCH", k5, { parcelas: [{ ...r1, venc: "2026-03-02", remarcacoes: [rem], quitada: true, pagamentos: [{ data: "2026-03-02", valor: 200, txId: "tr" }] }, r2] }, adm);
   confere("parcela paga não é remarcada", (await chama("PATCH", k5, { parcelas: [{ ...r1, venc: "2026-03-09", remarcacoes: [rem, { ...rem, de: "2026-03-02", para: "2026-03-09" }], quitada: true, pagamentos: [{ data: "2026-03-02", valor: 200, txId: "tr" }] }, r2] }, opc)).status === 403);
+  const JPEG_BIN = Buffer.from(JPEG.split(",")[1], "base64");
+  // comprovante do Pix: foto ou PDF de verdade, de quem vê o contrato; trocar, só o administrador
+  const PDF = Buffer.concat([Buffer.from("%PDF-1.4\n"), Buffer.alloc(500, 32), Buffer.from("\n%%EOF")]);
+  const sobe = async (id, tipo, corpo, cookie) => { const r = await fetch(BASE + "/api/comprovante/" + id, { method: "POST", headers: { "Content-Type": tipo, ...(cookie ? { Cookie: cookie } : {}) }, body: corpo }); return { status: r.status, json: await r.json().catch(() => null) }; };
+  confere("comprovante sem login é recusado", (await sobe("k5", "application/pdf", PDF)).status === 401);
+  confere("arquivo que não é foto nem PDF é recusado", (await sobe("k5", "text/plain", "oi, sou um texto qualquer".repeat(10), opc)).status === 400);
+  confere("arquivo que diz ser PDF mas não é é recusado", (await sobe("k5", "application/pdf", Buffer.alloc(600, 65), opc)).status === 400);
+  const cp = await sobe("k5", "application/pdf", PDF, opc);
+  confere("operador anexa o comprovante do contrato da rota dele", cp.status === 200 && (await docs()).find(d => d.id === "k5").dados.comprovante?.tipo === "application/pdf", JSON.stringify(cp.json));
+  const vc = await fetch(BASE + "/api/comprovante/k5", { headers: { Cookie: opc } });
+  confere("comprovante abre com o tipo certo", vc.status === 200 && vc.headers.get("content-type") === "application/pdf" && Buffer.from(await vc.arrayBuffer()).equals(PDF));
+  confere("operador não troca um comprovante que já existe", (await sobe("k5", "image/jpeg", JPEG_BIN, opc)).status === 403);
+  confere("operador não mexe no comprovante pela ficha do contrato", (await chama("PATCH", k5, { comprovante: null }, opc)).status === 403);
+  confere("administrador troca o comprovante", (await sobe("k5", "image/jpeg", JPEG_BIN, adm)).status === 200 && (await docs()).find(d => d.id === "k5").dados.comprovante?.tipo === "image/jpeg");
   // pagamento a menor: o que faltou vai para a próxima parcela, com motivo e juros
   const q1 = { n: 1, venc: "2026-02-10", valor: 200, pagamentos: [] }, q2 = { n: 2, venc: "2026-03-10", valor: 200, pagamentos: [] };
   const k4 = "/api/doc/contratos/k4";
@@ -248,6 +262,8 @@ try {
   confere("na busca por mudanças, o que é de outra rota também não vem", !parcial.some(d => d.id === "ky" && !d.excluido));
   confere("operador não altera cliente nem contrato de outra rota", (await chama("PATCH", "/api/doc/clientes/cy", { telefone: "x" }, opc)).status === 403
     && (await chama("PATCH", "/api/doc/contratos/ky", { obs: "x" }, opc)).status === 403 && (await chama("PUT", "/api/doc/contratos/kz", { ...semMov, clienteId: "cy" }, opc)).status === 403);
+  await sobe("ky", "application/pdf", PDF, adm);
+  confere("operador não abre comprovante de contrato de outra rota", (await fetch(BASE + "/api/comprovante/ky", { headers: { Cookie: opc } })).status === 404 && (await sobe("ky", "application/pdf", PDF, opc)).status === 404);
   confere("operador não muda a rota de um cliente", (await chama("PATCH", "/api/doc/clientes/cx", { rota: "Rota 2" }, opc)).status === 403);
   await chama("PUT", "/api/doc/clientes/cn", { ...ficha(), nome: "NOVO DO OPERADOR", status: "ativo", rota: "Rota 2" }, opc);
   confere("cliente criado pelo operador cai na rota dele", (await docs()).find(d => d.id === "cn")?.dados.rota === "Rota 1");

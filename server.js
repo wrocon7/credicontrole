@@ -270,7 +270,7 @@ async function aplica(q, u, { op, col, id, dados, base }, opc = {}) {
     throw recusa(400, "CPF inválido: confira os números.");
   let versao = null;
   try {
-    if (op === "excluir") { await db.excluir(col, id, q); if (col === "clientes") await db.fotos.apagar(id, q); }
+    if (op === "excluir") { await db.excluir(col, id, q); if (col === "clientes") await db.fotos.apagar(id, q); if (col === "contratos") await db.comprovantes.apagar(id, q); }
     else versao = await db.gravar(col, id, novo, atual?.versao ?? null, q);
   } catch (e) {
     if (e.conflito) throw recusa(409, CONFLITO);
@@ -302,6 +302,43 @@ app.get("/api/foto/:id", exige(), assincrono(async (req, res) => {
   const f = await db.fotos.ler(req.params.id);
   if (!f) return res.status(404).json({ erro: "Não encontrado." });
   res.set({ "Content-Type": "image/jpeg", "Cache-Control": "private, no-store" }).send(Buffer.from(f.jpeg));
+}));
+// Comprovante do Pix do contrato: foto (JPEG/PNG) ou PDF, até 3 MB, mandado como o próprio arquivo. Vê e anexa quem vê
+// o contrato (administrador ou operador da rota do cliente); trocar um que já existe, só o administrador.
+const TIPOS_COMPROVANTE = { "image/jpeg": [0xff, 0xd8, 0xff], "image/png": [0x89, 0x50, 0x4e, 0x47], "application/pdf": [0x25, 0x50, 0x44, 0x46] };
+async function contratoVisivel(req, id) {
+  const c = await db.ler("contratos", id);
+  if (!c || c.excluido) return null;
+  if (req.u.papel === "admin") return c;
+  const cl = await db.ler("clientes", c.clienteId);
+  return req.u.rota && (cl?.rota || "") === req.u.rota ? c : null;
+}
+app.post("/api/comprovante/:id", exige(), express.raw({ type: Object.keys(TIPOS_COMPROVANTE), limit: "3mb" }), assincrono(async (req, res) => {
+  const c = await contratoVisivel(req, req.params.id);
+  if (!c) return res.status(404).json({ erro: "Contrato não encontrado." });
+  const tipo = String(req.headers["content-type"] || "").split(";")[0].trim(), magico = TIPOS_COMPROVANTE[tipo], arq = req.body;
+  if (!magico || !Buffer.isBuffer(arq) || arq.length < 100 || !magico.every((b, i) => arq[i] === b))
+    return res.status(400).json({ erro: "Envie uma foto (JPG ou PNG) ou um PDF do comprovante, de até 3 MB." });
+  if (c.comprovante && req.u.papel !== "admin") return res.status(403).json({ erro: "Este contrato já tem comprovante. Só o administrador troca." });
+  const info = { tipo, tamanho: arq.length, em: new Date().toISOString(), por: req.u.nome || "" };
+  try {
+    await db.emTransacao(async q => {
+      const atual = await db.lerDoc("contratos", req.params.id, q);
+      if (!atual) throw recusa(404, "Contrato não encontrado.");
+      await db.comprovantes.gravar(req.params.id, tipo, arq, q);
+      await db.gravar("contratos", req.params.id, { ...atual.dados, comprovante: info }, atual.versao, q);
+    });
+  } catch (e) { if (e.conflito) return res.status(409).json({ erro: CONFLITO }); return respondeRecusa(e, res); }
+  audita(req, { acao: c.comprovante ? "trocou_comprovante" : "anexou_comprovante", colecao: "contratos", id: req.params.id, antes: c.comprovante ? { comprovante: c.comprovante } : null, depois: { comprovante: info } });
+  res.json({ ok: true, comprovante: info });
+}));
+app.get("/api/comprovante/:id", exige(), assincrono(async (req, res) => {
+  const c = await contratoVisivel(req, req.params.id), f = c && await db.comprovantes.ler(req.params.id);
+  if (!f) return res.status(404).json({ erro: "Não encontrado." });
+  const ext = { "image/jpeg": "jpg", "image/png": "png", "application/pdf": "pdf" }[f.tipo] || "bin";
+  // o visualizador de PDF do navegador não abre com object-src 'none' (a política das páginas): o arquivo tem a sua
+  if (f.tipo === "application/pdf") res.set("Content-Security-Policy", "default-src 'none'; object-src 'self'; frame-ancestors 'none'");
+  res.set({ "Content-Type": f.tipo, "Cache-Control": "private, no-store", "Content-Disposition": `${req.query.baixar ? "attachment" : "inline"}; filename="comprovante-pix-${req.params.id}.${ext}"` }).send(Buffer.from(f.dados));
 }));
 // Várias gravações que só fazem sentido juntas (pagamento no contrato + lançamento no caixa, por exemplo): entram
 // todas ou nenhuma. Cada uma passa pelas mesmas conferências de uma gravação sozinha.
@@ -469,7 +506,7 @@ app.post("/api/publico/precadastro", assincrono(async (req, res) => {
     nome, cpf: cpf.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4"), rg: d.rg, telefone: telefoneBR(d.telefone),
     endereco, cep, logradouro: d.logradouro, numero: d.numero, bairro: d.bairro, cidade: d.cidade, uf: d.uf,
     profissao: d.profissao, empresa: d.empresa, enderecoTrabalho: d.enderecoTrabalho, tempoRegistro: d.tempoRegistro, renda: d.renda,
-    referencias, franquia: t(b.franquia, 30), rota, origem: "link", semLembrete: b.aceitaWhatsapp !== true,
+    referencias, ...(t(b.chavePix, 140) ? { chavePix: t(b.chavePix, 140) } : {}), franquia: t(b.franquia, 30), rota, origem: "link", semLembrete: b.aceitaWhatsapp !== true,
     obs: ja ? `Atenção: este CPF já está cadastrado (${ja.nome}, ${ja.rota || "sem rota"}).` : "",
     status: "pre", criadoEm: agora, aceitePrivacidadeEm: agora, foto: true, fotoEm: fotoEm || agora,
   });

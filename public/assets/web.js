@@ -87,6 +87,7 @@
   let pronto;
   const db = {
     lote,
+    atualiza: () => puxa(false), // depois de uma gravação feita fora da tela (comprovante do Pix)
     collection: col => ({ limit: () => ({ onSnapshot: cb => ouve(col, () => cb(snapCol(col))) }) }),
     doc: p => {
       const [col, id] = p.split("/");
