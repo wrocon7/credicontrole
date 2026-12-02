@@ -278,8 +278,10 @@ O script cria o usuário `volume@teste.local` e grava a senha em `login-volume.t
 - **Resumo do contrato (dez/2026):** "Enviar resumo" monta o texto de `config/geral.msgResumo` (vazio = `MSG_RESUMO` no
   HTML) com a chave `pixEmpresa`. O administrador edita antes de enviar.
 - **Multa fixa (dez/2026):** `config/geral.multaFixa` (padrão 50; 0 desliga). Ao receber ou cobrar parcela atrasada a tela
-  pergunta; o "sim" grava `parcela.multaFixa = {valor, em, por}`, que em `encargos` substitui a multa em % (a mora segue).
-  O operador só acrescenta, no valor configurado e em parcela vencida; só o administrador tira. Saldo devedor não tem.
+  pergunta; o "sim" grava `parcela.multaFixa = {valor, em, por}`, que em `encargos` **soma** com a multa em %.
+  Se a mora do contrato é 0, a mesma pergunta oferece `config/geral.mora` (% ao dia) e grava `parcela.moraDia`; com mora
+  própria no contrato, os juros por dia já são automáticos.
+  O operador só acrescenta, nos valores configurados e em parcela vencida; só o administrador tira. Saldo devedor não tem.
 - **Datas gravadas em UTC** (`criadoEm`, `fotoEm`, `comprovante.em`): mostre com `diaDe`/`horaDe` (horário de Brasília),
   nunca com `slice(0,10)`, que adianta um dia depois das 21h.
 - **Capital pela tabela do contrato (nov/2026):** o capital previsto de cada parcela segue a tabela Price (amortização

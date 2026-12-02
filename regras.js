@@ -62,6 +62,9 @@ export function proibido(u, op, col, antes, novo, opc = {}) {
       // multa fixa do atraso: o operador só acrescenta, no valor de Configurações, numa parcela em aberto e vencida
       if (!igual(p.multaFixa, q.multaFixa) && (p.multaFixa || p.quitada || !(opc.multaFixa > 0) || q.multaFixa?.valor !== opc.multaFixa || !(p.venc < opc.hoje)))
         return "A multa só entra em parcela vencida, no valor de Configurações. Só o administrador tira ou muda.";
+      // juros por dia aceitos na pergunta: mesma regra, e só quando o contrato não tem mora própria
+      if (!igual(p.moraDia, q.moraDia) && (p.moraDia || p.quitada || !(opc.moraDia > 0) || q.moraDia?.valor !== opc.moraDia || +(antes.mora ?? opc.moraDia) > 0 || !(p.venc < opc.hoje)))
+        return "Os juros por dia só entram em parcela vencida de contrato sem mora, na taxa de Configurações. Só o administrador tira ou muda.";
       // pagamento a menor: o valor da parcela só muda pelo que foi repassado junto com um pagamento novo
       const aa = p.acrescimos || [], na = q.acrescimos || [];
       if (aa.some((x, j) => !igual(x, na[j]))) return "Só o administrador altera as parcelas de um contrato.";
@@ -114,6 +117,7 @@ export function invalido(col, id, d) {
         if (!Array.isArray(p.acrescimos ?? []) || (p.acrescimos || []).some(x => !x || !numero(x.valor) || x.valor < 0 || !numero(x.juros) || x.juros < 0 || !Number.isInteger(x.de) || (x.capital != null && (!numero(x.capital) || x.capital < 0 || x.capital > x.valor + 0.01))))
           return "Acréscimo de parcela inválido.";
         if (p.multaFixa != null && (typeof p.multaFixa !== "object" || !numero(p.multaFixa.valor) || p.multaFixa.valor <= 0)) return "Multa da parcela inválida.";
+        if (p.moraDia != null && (typeof p.moraDia !== "object" || !numero(p.moraDia.valor) || p.moraDia.valor <= 0)) return "Juros por dia da parcela inválidos.";
         if (!Array.isArray(p.remarcacoes ?? []) || (p.remarcacoes || []).some(x => !x || !dataISO(x.de) || !dataISO(x.para) || typeof (x.motivo ?? "") !== "string" || (x.motivo || "").length > 300))
           return "Remarcação de vencimento inválida.";
       }

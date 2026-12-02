@@ -286,12 +286,14 @@ const pagoP=p=>r2((p.pagamentos||[]).reduce((a,x)=>a+(+x.valor||0),0));
 function encargos(p,c,ref){
   ref=ref||today();
   const atraso=Math.max(0,days(p.venc,ref));
-  // multa fixa em reais (p.multaFixa): alguém respondeu "sim" à pergunta do atraso; entra no lugar da multa em %
+  // multa fixa em reais (p.multaFixa): alguém respondeu "sim" à pergunta do atraso; soma com a multa em %
   const fixa=r2(+(p.multaFixa||{}).valor||0);
-  const multa=fixa>0?fixa:atraso>0?r2(p.valor*(+(c.multa??cfg("multa")))/100):0;
-  const mora=atraso>0?r2(p.valor*(+(c.mora??cfg("mora")))/100*atraso):0;
+  const pct=atraso>0?r2(p.valor*(+(c.multa??cfg("multa")))/100):0,multa=r2(fixa+pct);
+  // juros por dia: os do contrato; se o contrato não tem, os que foram aceitos na pergunta (p.moraDia, em % ao dia)
+  const tx=+(c.mora??cfg("mora"))||+(p.moraDia||{}).valor||0;
+  const mora=atraso>0?r2(p.valor*tx/100*atraso):0;
   const total=r2(p.valor+multa+mora), pago=pagoP(p);
-  return {atraso,multa,mora,total,pago,devido:Math.max(0,r2(total-pago))};
+  return {atraso,multa,fixa,pct,tx,mora,total,pago,devido:Math.max(0,r2(total-pago))};
 }
 const quitadaP=p=>!!p.quitada;
 // Capital previsto de cada parcela (amortização), como na planilha do cliente:
@@ -801,18 +803,20 @@ VIEWS.relatorios=()=>{
   ${semPer?`<div class="toolbar"><span class="muted">A carteira mostra a posição de hoje (${fdate(today())}).</span></div>`:`<div class="toolbar">${seletorPeriodo()}<span class="muted" style="margin-left:auto">${esc(nome)} · ${ui.relTab==="comparativo"?"12 meses até "+mesNome(P.ate.slice(0,7)):esc(P.nome)}</span></div>`}
   ${RELV[ui.relTab](R,P,abas)}`;
 };
-VIEWS.ajustes=()=>`<section class="panel"><header><h2>Padrões da carteira</h2></header><div class="body"><form id="fCfg" class="form">
+VIEWS.ajustes=()=>`<section class="panel"><header><h2>Configurações</h2></header><div class="body"><form id="fCfg" class="form">
+  <h3 class="full" style="margin:0">Dados da empresa</h3>
   <label class="f full">Nome exibido no sistema<input name="nome" id="cfgNome" value="${esc(cfg("nome"))}" required></label>
+  <label class="f full">Nome da empresa no formulário público de pré-cadastro<input name="empresaPublica" id="cfgEmpresa" value="${esc(cfg("empresaPublica")||"")}" placeholder="Quem recebe os dados (obrigatório pela LGPD)"></label>
+  <label class="f full">Chave Pix padrão da empresa<input name="pixEmpresa" maxlength="140" autocomplete="off" value="${esc(pixEmpresa())}" placeholder="CNPJ, telefone, e-mail ou chave aleatória"><span class="muted" style="font-weight:400">É a chave que o cliente usa para pagar. Vai no resumo do contrato, em todas as rotas.</span></label>
+  <h3 class="full" style="margin:8px 0 0">Padrões da carteira</h3>
   <label class="f">Taxa de juros padrão (% por período)<input name="taxa" id="cfgTaxa" type="number" step="0.01" min="0" value="${cfg("taxa")}"></label>
   <label class="f">Saldo inicial do caixa (R$)<input name="saldoInicial" id="cfgSaldo" type="number" step="0.01" value="${cfg("saldoInicial")}"></label>
   <label class="f">Multa por atraso (% da parcela, uma vez)<input name="multa" id="cfgMulta" type="number" step="0.01" min="0" value="${cfg("multa")}"></label>
-  <label class="f">Multa fixa por atraso (R$)<input name="multaFixa" type="number" step="0.01" min="0" value="${cfg("multaFixa")}"><span class="muted" style="font-weight:400">O sistema pergunta se quer adicionar ao receber ou cobrar uma parcela atrasada. 0 desliga. Se mudar, mude também na mensagem do resumo.</span></label>
-  <label class="f">Juros de mora (% da parcela por dia)<input name="mora" id="cfgMora" type="number" step="0.001" min="0" value="${cfg("mora")}"></label>
+  <label class="f">Multa fixa por atraso (R$)<input name="multaFixa" type="number" step="0.01" min="0" value="${cfg("multaFixa")}"><span class="muted" style="font-weight:400">Soma ao valor da parcela. O sistema pergunta ao receber ou cobrar uma parcela atrasada. 0 desliga. Se mudar, mude também na mensagem do resumo.</span></label>
+  <label class="f">Juros por dia de atraso (% da parcela)<input name="mora" id="cfgMora" type="number" step="0.001" min="0" value="${cfg("mora")}"><span class="muted" style="font-weight:400">Contratos novos já nascem com ele e calculam sozinhos. Nos que estão com 0%, o sistema pergunta junto com a multa.</span></label>
   <label class="f">Dias de atraso para entrar em Inadimplentes<input name="corteDias" id="cfgCorte" type="number" step="1" min="1" value="${corte()}"><span class="muted" style="font-weight:400">Contratos marcados à mão entram antes disso.</span></label>
   <label class="f full">Mensagem de cobrança<textarea name="msg" id="cfgMsg">${esc(cfg("msg"))}</textarea><span class="muted" style="font-weight:400">Use {nome}, {parcela}, {valor}, {vencimento} e {atraso}.</span></label>
-  <label class="f full">Chave Pix para o cliente pagar (vai no resumo do contrato)<input name="pixEmpresa" maxlength="140" autocomplete="off" value="${esc(pixEmpresa())}"></label>
   <label class="f full">Mensagem do resumo do contrato<textarea name="msgResumo" style="min-height:260px">${esc(cfg("msgResumo")||MSG_RESUMO)}</textarea><span class="muted" style="font-weight:400">Use {nome}, {valor}, {pix} (chave do cliente), {opcao} (Parcelado ou Pagamento único), {parcelas}, {total} e {pixempresa}. Vazio volta ao texto padrão.</span></label>
-  <label class="f full">Nome da empresa no formulário público de pré-cadastro<input name="empresaPublica" id="cfgEmpresa" value="${esc(cfg("empresaPublica")||"")}" placeholder="Quem recebe os dados (obrigatório pela LGPD)"></label>
   <label class="f full">Texto de privacidade do formulário público<textarea name="avisoPrivacidade" id="cfgAviso" placeholder="Deixe vazio para usar o texto padrão">${esc(cfg("avisoPrivacidade")||"")}</textarea></label>
   <label class="f full">Rotas (separadas por vírgula)<input name="rotas" id="cfgRotas" value="${esc(cfg("rotas")||"")}" placeholder="Rota 1, Rota 2, Rota 3"><span class="muted" style="font-weight:400">Cada operador é ligado a uma rota em Usuários e só altera os clientes dela; os das outras rotas ele só consulta.</span></label>
   <div class="f full"><span>Metas mensais por rota (R$)</span>${rotas().length?`<div class="tbl"><table><thead><tr><th>Rota</th><th>Meta de vendas (empréstimos)</th><th>Meta de recebimento</th></tr></thead><tbody>${rotas().map(r=>`<tr><td><b>${esc(r)}</b></td><td><input type="number" step="0.01" min="0" data-meta="${esc(r)}" data-k="vendas" value="${meta(r,"vendas")||""}" placeholder="0,00"></td><td><input type="number" step="0.01" min="0" data-meta="${esc(r)}" data-k="recebimento" value="${meta(r,"recebimento")||""}" placeholder="0,00"></td></tr>`).join("")}</tbody></table></div>`:""}<span class="muted" style="font-weight:400">Aparecem em Relatórios, com quanto da meta já foi atingido. Rota nova: salve as rotas primeiro e depois defina a meta.</span></div>
@@ -870,9 +874,9 @@ function verContrato(id){
     const dv=(p.pagamentos||[]).map(g=>divPag(c,p,g)),jPrev=r2((+p.valor||0)-capPrev(c,p));
     const capJur=dv.length?`<td class="num">${money(r2(dv.reduce((a,x)=>a+x.capital,0)))}</td><td class="num">${money(r2(dv.reduce((a,x)=>a+x.juros,0)))}</td>`
       :`<td class="num muted" title="Previsto">${money(r2(p.valor-jPrev))}</td><td class="num muted" title="Previsto">${money(jPrev)}</td>`;
-    const enc=!quitadaP(p)&&e.multa+e.mora>0?nota(`+ ${money(r2(e.multa+e.mora))} de ${!e.mora?"multa":!e.multa?"mora":"multa e mora"}`):"";
+    const enc=!quitadaP(p)&&e.multa+e.mora>0?nota(`+ ${money(r2(e.multa+e.mora))} de ${!e.mora?"multa":!e.multa?"juros":"multa e juros"}`):"";
     const rem=(p.remarcacoes||[]).length?`<div class="muted" style="font-size:12px;line-height:1.35;max-width:170px;white-space:normal">remarcada (era ${fdate(p.remarcacoes[0].de)})${p.remarcacoes.at(-1).motivo?" · "+esc(p.remarcacoes.at(-1).motivo):""}</div>`:"";
-    return `<tr><td>${p.n}</td><td>${fdate(p.venc)}${rem}</td><td class="num">${money(p.valor)}${acr}${enc}</td>${capJur}<td class="num">${money(e.pago)}${rep}</td><td>${st}</td><td><div class="row">${!quitadaP(p)&&!c.cancelado?`<button class="sm pri" data-act="pagar" data-id="${c.id}" data-n="${p.n}">Receber</button><button class="sm" data-act="cobrar" data-id="${c.id}" data-n="${p.n}">Cobrar</button>${c.pendente?"":`<button class="sm" data-act="remarcar" data-id="${c.id}" data-n="${p.n}">Remarcar</button>`}`:""}${p.multaFixa&&!quitadaP(p)&&!(p.pagamentos||[]).length&&souAdmin()?`<button class="sm" data-act="tirarMulta" data-id="${c.id}" data-n="${p.n}">Tirar multa</button>`:""}${(p.pagamentos||[]).length?`<button class="sm" data-act="estornar" data-id="${c.id}" data-n="${p.n}">Estornar</button>`:""}</div></td></tr>`}).join("")}</tbody></table></div></section>
+    return `<tr><td>${p.n}</td><td>${fdate(p.venc)}${rem}</td><td class="num">${money(p.valor)}${acr}${enc}</td>${capJur}<td class="num">${money(e.pago)}${rep}</td><td>${st}</td><td><div class="row">${!quitadaP(p)&&!c.cancelado?`<button class="sm pri" data-act="pagar" data-id="${c.id}" data-n="${p.n}">Receber</button><button class="sm" data-act="cobrar" data-id="${c.id}" data-n="${p.n}">Cobrar</button>${c.pendente?"":`<button class="sm" data-act="remarcar" data-id="${c.id}" data-n="${p.n}">Remarcar</button>`}`:""}${(p.multaFixa||p.moraDia)&&!quitadaP(p)&&!(p.pagamentos||[]).length&&souAdmin()?`<button class="sm" data-act="tirarMulta" data-id="${c.id}" data-n="${p.n}">Tirar ${nomeEnc(p)}</button>`:""}${(p.pagamentos||[]).length?`<button class="sm" data-act="estornar" data-id="${c.id}" data-n="${p.n}">Estornar</button>`:""}</div></td></tr>`}).join("")}</tbody></table></div></section>
   <div class="row">${!c.cancelado&&statusC(c)!=="quitado"?`${btnInad(c)}<button data-act="cancelarC" data-id="${id}">Cancelar contrato</button>`:""}<button class="danger" data-act="delContrato" data-id="${id}">Excluir contrato</button><button data-act="verCliente" data-id="${c.clienteId}">Ver cliente</button></div>`);
 }
 
@@ -1068,35 +1072,46 @@ function enviarResumo(cid){
   const w=$("#waRes");if(w){w.href=link();if(adm)$("#resTxt").addEventListener("input",()=>{w.href=link()})}
   $("#cpRes").onclick=()=>copiar(atual(),"Resumo copiado");
 }
-// Parcela atrasada sem a multa fixa: pergunta se quer somar e depois segue para onde a pessoa ia (receber ou cobrar).
-// "Não" não grava nada: a pergunta volta na próxima vez.
+// Parcela atrasada: pergunta se quer somar a multa fixa e os juros por dia (estes só quando o contrato não tem mora própria,
+// que já é automática) e depois segue para onde a pessoa ia (receber ou cobrar). "Não" não grava nada: a pergunta volta.
+const pctBR=v=>(+v).toLocaleString("pt-BR",{maximumFractionDigits:3});
+const nomeEnc=p=>p.multaFixa&&p.moraDia?"multa e juros":p.moraDia?"juros":"multa";
 function perguntaMulta(cid,n,segue){
-  const c=S.contratos.find(x=>x.id===cid),v=r2(+cfg("multaFixa")||0),p=c&&!isSaldo(c)&&(c.parcelas||[]).find(x=>x.n===n);
+  const c=S.contratos.find(x=>x.id===cid),p=c&&!isSaldo(c)&&(c.parcelas||[]).find(x=>x.n===n);
   const e=p&&!quitadaP(p)&&!c.cancelado&&!c.pendente&&encargos(p,c);
-  if(!e||!e.atraso||p.multaFixa||!(v>0)){segue();return}
-  const com=r2(e.devido-e.multa+v);
-  openModal(`<h3>Adicionar a multa de ${money(v)}?</h3><div class="muted">${esc(cli(c.clienteId).nome)} · parcela ${n}/${c.parcelas.length}, venceu em ${fdate(p.venc)} (${e.atraso} dia${e.atraso>1?"s":""} de atraso).</div>
-  <div class="calc"><div><span>Devido sem esta multa</span><span>${money(e.devido)}</span></div><div class="t"><span>Devido com a multa</span><span>${money(com)}</span></div></div>
-  ${e.multa>0?`<div class="muted" style="font-size:12.5px">Ela entra no lugar da multa em % do contrato (${money(e.multa)}).</div>`:""}
-  <div class="row end"><button data-act="close">Voltar</button><button id="mNao">Não, seguir sem multa</button><button class="pri" id="mSim">Sim, adicionar</button></div>`);
+  const v=p&&!p.multaFixa?Math.max(0,r2(+cfg("multaFixa")||0)):0,tx=e&&!e.tx?Math.max(0,+cfg("mora")||0):0;
+  if(!e||!e.atraso||!(v>0||tx>0)){segue();return}
+  const dias=e.atraso+" dia"+(e.atraso>1?"s":""),jur=r2(p.valor*tx/100*e.atraso),lin='style="display:flex;align-items:center;gap:10px;min-height:40px"';
+  openModal(`<h3>Adicionar ${v&&tx?"multa e juros":v?"a multa":"os juros"} do atraso?</h3><div class="muted">${esc(cli(c.clienteId).nome)} · parcela ${n}/${c.parcelas.length}, venceu em ${fdate(p.venc)} (${dias} de atraso).</div>
+  <div>${v?`<label ${lin}><input type="checkbox" id="mMulta" style="width:auto" checked><span>Multa de <b>${money(v)}</b></span></label>`:""}
+  ${tx?`<label ${lin}><input type="checkbox" id="mJuros" style="width:auto" checked><span>Juros de ${pctBR(tx)}% ao dia: <b>${money(jur)}</b> até hoje</span></label>`:""}</div>
+  <div class="calc"><div><span>Valor da parcela</span><span>${money(p.valor)}</span></div>${e.pct?`<div><span>Multa do contrato, já somada</span><span>${money(e.pct)}</span></div>`:""}${e.fixa?`<div><span>Multa, já somada</span><span>${money(e.fixa)}</span></div>`:""}${e.mora?`<div><span>Juros de ${dias}, já somados</span><span>${money(e.mora)}</span></div>`:""}${e.pago?`<div><span>Já pago</span><span>− ${money(e.pago)}</span></div>`:""}<div class="t"><span>Total devido hoje</span><span id="mTot"></span></div></div>
+  <div class="row end"><button data-act="close">Voltar</button><button id="mNao">Não, seguir sem</button><button class="pri" id="mSim">Sim, adicionar</button></div>`);
+  const cm=$("#mMulta"),cj=$("#mJuros"),pinta=()=>{const m=cm&&cm.checked,j=cj&&cj.checked;$("#mTot").textContent=money(Math.max(0,r2(e.total+(m?v:0)+(j?jur:0)-e.pago)));$("#mSim").disabled=!m&&!j};
+  [cm,cj].forEach(x=>{if(x)x.onchange=pinta});pinta();
   $("#mNao").onclick=()=>{closeTop();segue()};
-  $("#mSim").onclick=async ev=>{ev.target.disabled=true;
+  $("#mSim").onclick=async ev=>{const m=cm&&cm.checked,j=cj&&cj.checked;ev.target.disabled=true;
     const c2=S.contratos.find(x=>x.id===cid),p2=c2&&c2.parcelas.find(x=>x.n===n); // o contrato como está agora
     if(!p2||c2.cancelado||quitadaP(p2)){closeTop();toast("Esta parcela não está mais em aberto.");return}
-    try{if(!p2.multaFixa)await upd("contratos",cid,{parcelas:c2.parcelas.map(x=>x.n===n?{...x,multaFixa:{valor:v,em:new Date().toISOString(),por:eu().nome||""}}:x)});
-      closeTop();toast("Multa adicionada à parcela "+n);if($(".drawer"))verContrato(cid);segue()}catch(_){closeTop()}};
+    const reg=valor=>({valor,em:new Date().toISOString(),por:eu().nome||""}),novo={};
+    if(m&&!p2.multaFixa)novo.multaFixa=reg(v);
+    if(j&&!p2.moraDia)novo.moraDia=reg(tx);
+    try{if(Object.keys(novo).length)await upd("contratos",cid,{parcelas:c2.parcelas.map(x=>x.n===n?{...x,...novo}:x)});
+      closeTop();toast("Parcela "+n+": "+(m&&j?"multa e juros adicionados":m?"multa adicionada":"juros adicionados"));if($(".drawer"))verContrato(cid);segue()}catch(_){closeTop()}};
 }
 function tirarMulta(cid,n){
-  confirmar(`Tirar a multa da parcela ${n}?`,async()=>{const c=S.contratos.find(x=>x.id===cid),p=c&&c.parcelas.find(x=>x.n===n);
+  const p0=(S.contratos.find(x=>x.id===cid)?.parcelas||[]).find(x=>x.n===n);if(!p0)return;
+  const nome=nomeEnc(p0);
+  confirmar(`Tirar ${nome} da parcela ${n}?`,async()=>{const c=S.contratos.find(x=>x.id===cid),p=c&&c.parcelas.find(x=>x.n===n);
     if(!p||quitadaP(p)||(p.pagamentos||[]).length){toast("Esta parcela já tem pagamento.");return}
-    try{await upd("contratos",cid,{parcelas:c.parcelas.map(x=>{if(x.n!==n)return x;const {multaFixa,...resto}=x;return resto})});toast("Multa retirada");setTimeout(()=>verContrato(cid),300)}catch(_){}},"Tirar multa");
+    try{await upd("contratos",cid,{parcelas:c.parcelas.map(x=>{if(x.n!==n)return x;const {multaFixa,moraDia,...resto}=x;return resto})});toast("Retirado da parcela "+n);setTimeout(()=>verContrato(cid),300)}catch(_){}},"Tirar "+nome);
 }
 function formPagar(cid,n){
   const c=S.contratos.find(x=>x.id===cid),p=c&&c.parcelas.find(x=>x.n===n);if(!p)return;
   const prox=c.parcelas.find(x=>x.n>n&&!quitadaP(x));
   const e=encargos(p,c),cap0=capFalta(c,p),jur0=Math.max(0,r2(e.devido-cap0));
   openModal(`<h3>Receber parcela ${p.n}/${c.parcelas.length} · ${esc(cli(c.clienteId).nome)}</h3>
-  <div class="calc"><div><span>Valor da parcela</span><span>${money(p.valor)}</span></div><div class="muted"><span>capital ${money(capPrev(c,p))} + juros ${money(r2(p.valor-capPrev(c,p)))}</span><span></span></div>${p.multaFixa?`<div><span>Multa por atraso</span><span>${money(e.multa)}</span></div>`:e.atraso?`<div><span>Multa (${esc(c.multa)}%)</span><span>${money(e.multa)}</span></div>`:""}${e.atraso?`<div><span>Mora (${e.atraso} dias × ${esc(c.mora)}%)</span><span>${money(e.mora)}</span></div>`:""}${e.pago?`<div><span>Já pago</span><span>− ${money(e.pago)}</span></div>`:""}<div class="t"><span>Total devido hoje</span><span>${money(e.devido)}</span></div></div>
+  <div class="calc"><div><span>Valor da parcela</span><span>${money(p.valor)}</span></div><div class="muted"><span>capital ${money(capPrev(c,p))} + juros ${money(r2(p.valor-capPrev(c,p)))}</span><span></span></div>${e.fixa?`<div><span>Multa por atraso</span><span>${money(e.fixa)}</span></div>`:""}${e.pct||e.atraso&&!e.fixa?`<div><span>Multa (${esc(c.multa??cfg("multa"))}%)</span><span>${money(e.pct)}</span></div>`:""}${e.atraso?`<div><span>Juros por dia (${e.atraso} dia${e.atraso>1?"s":""} × ${pctBR(e.tx)}%)</span><span>${money(e.mora)}</span></div>`:""}${e.pago?`<div><span>Já pago</span><span>− ${money(e.pago)}</span></div>`:""}<div class="t"><span>Total devido hoje</span><span>${money(e.devido)}</span></div></div>
   <form id="fPag" class="form">
   <label class="f">Capital (R$)<input name="pcap" type="number" step="0.01" min="0" value="${cap0.toFixed(2)}"></label>
   <label class="f">Juros (R$)<input name="pjuros" type="number" step="0.01" min="0" value="${jur0.toFixed(2)}" placeholder="0,00"></label>

@@ -195,6 +195,15 @@ try {
   confere("operador adiciona a multa na parcela vencida", (await chama("PATCH", k6, { parcelas: [{ ...m1, ...mf(50) }, m2f] }, opc)).status === 200);
   confere("operador não tira a multa", (await chama("PATCH", k6, { parcelas: [m1, m2f] }, opc)).status === 403);
   confere("multa inválida é recusada", (await chama("PATCH", k6, { parcelas: [{ ...m1, multaFixa: { valor: "50" } }, m2f] }, adm)).status === 400);
+  const md = v => ({ moraDia: { valor: v, em: "2026-02-01T12:00:00Z", por: "Operador Teste" } }), k7 = "/api/doc/contratos/k7";
+  const taxaCfg = +((await chama("GET", "/api/dados", null, adm)).json?.docs?.find(d => d.colecao === "config")?.dados?.mora ?? 0.33);
+  confere("operador não põe juros por dia de outra taxa", (await chama("PATCH", k6, { parcelas: [{ ...m1, ...mf(50), ...md(taxaCfg + 1) }, m2f] }, opc)).status === 403);
+  confere("operador não põe juros por dia em parcela a vencer", (await chama("PATCH", k6, { parcelas: [{ ...m1, ...mf(50) }, { ...m2f, ...md(taxaCfg) }] }, opc)).status === 403);
+  confere("operador adiciona os juros por dia na parcela vencida", (await chama("PATCH", k6, { parcelas: [{ ...m1, ...mf(50), ...md(taxaCfg) }, m2f] }, opc)).status === 200);
+  confere("operador não tira os juros por dia", (await chama("PATCH", k6, { parcelas: [{ ...m1, ...mf(50) }, m2f] }, opc)).status === 403);
+  confere("juros por dia inválidos são recusados", (await chama("PATCH", k6, { parcelas: [{ ...m1, moraDia: { valor: -1 } }, m2f] }, adm)).status === 400);
+  await chama("PUT", k7, { clienteId: "cx", valor: 300, taxa: 10, modalidade: "simples", dataContrato: "2026-01-01", multa: 0, mora: 0.5, parcelas: [m1, m2f] }, adm);
+  confere("contrato com mora própria não aceita outros juros por dia", (await chama("PATCH", k7, { parcelas: [{ ...m1, ...md(taxaCfg) }, m2f] }, opc)).status === 403);
   confere("administrador tira a multa", (await chama("PATCH", k6, { parcelas: [m1, m2f] }, adm)).status === 200);
   // comprovante do Pix: foto ou PDF de verdade, de quem vê o contrato; trocar, só o administrador
   const PDF = Buffer.concat([Buffer.from("%PDF-1.4\n"), Buffer.alloc(500, 32), Buffer.from("\n%%EOF")]);
