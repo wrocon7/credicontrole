@@ -275,6 +275,10 @@ O script cria o usuário `volume@teste.local` e grava a senha em `login-volume.t
   CSP própria para abrir no visualizador). Vê e anexa quem vê o contrato; trocar, só o administrador (auditado). O campo
   `comprovante` não muda pela API de documentos. Excluir o contrato apaga o comprovante. A cópia de segurança (JSON)
   **não** inclui os comprovantes, como as fotos. Clientes ganham `chavePix` (opcional, também no pré-cadastro público).
+- **Resumo do contrato (dez/2026):** "Enviar resumo" monta o texto de `config/geral.msgResumo` (vazio = `MSG_RESUMO` no
+  HTML) com a chave `pixEmpresa`. O administrador edita antes de enviar. A multa de R$ 50 é só texto, não entra no cálculo.
+- **Datas gravadas em UTC** (`criadoEm`, `fotoEm`, `comprovante.em`): mostre com `diaDe`/`horaDe` (horário de Brasília),
+  nunca com `slice(0,10)`, que adianta um dia depois das 21h.
 - **Capital pela tabela do contrato (nov/2026):** o capital previsto de cada parcela segue a tabela Price (amortização
   crescente; a última fecha o valor emprestado), "só juros" põe todo o capital na última e juros simples divide igual.
   Na janela Receber, o **capital vem preenchido e fixo**, o juros é digitado e o **valor recebido é a soma** (campo só de

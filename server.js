@@ -422,7 +422,7 @@ app.get("/api/backup", exige("admin"), assincrono(async (req, res) => {
   const docs = await db.todosDocs(), porColecao = {};
   for (const d of docs) (porColecao[d.colecao] ||= {})[d.id] = d.dados;
   audita(req, { acao: "backup", depois: { documentos: docs.length } });
-  res.set("Content-Disposition", `attachment; filename="credicontrole-backup-${new Date().toISOString().slice(0, 10)}.json"`);
+  res.set("Content-Disposition", `attachment; filename="credicontrole-backup-${hojeBR()}.json"`);
   res.json({ geradoEm: new Date().toISOString(), documentos: docs.length, colecoes: porColecao });
 }));
 
