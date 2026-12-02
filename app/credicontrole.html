@@ -230,7 +230,7 @@ const abasRota=()=>({todas:"Todas as rotas",...Object.fromEntries(rotas().map(r=
 const meta=(r,k)=>{const m=cfg("metas")||{};return r==="todas"?rotas().reduce((a,x)=>a+(+(m[x]||{})[k]||0),0):+((m[r]||{})[k])||0};
 const lerMetas=f=>{const o={};f.querySelectorAll("[data-meta]").forEach(i=>{const v=+i.value;if(v>0)(o[i.dataset.meta]=o[i.dataset.meta]||{})[i.dataset.k]=r2(v)});return o};
 const mesNome=m=>{const s=parse(m+"-01").toLocaleDateString("pt-BR",{month:"long",year:"numeric"});return s[0].toUpperCase()+s.slice(1)};
-const cfg=k=>{const d={nome:"CrediControle",taxa:20,multa:2,mora:0.33,saldoInicial:0,corteDias:1,msg:"Olá {nome}, tudo bem? Passando para lembrar da parcela {parcela} do seu contrato, no valor de {valor}, com vencimento em {vencimento}. Qualquer dúvida estou à disposição."};return S.config[k]??d[k]};
+const cfg=k=>{const d={nome:"CrediControle",taxa:20,multaFixa:50,multa:2,mora:0.33,saldoInicial:0,corteDias:1,msg:"Olá {nome}, tudo bem? Passando para lembrar da parcela {parcela} do seu contrato, no valor de {valor}, com vencimento em {vencimento}. Qualquer dúvida estou à disposição."};return S.config[k]??d[k]};
 // Resumo do contrato para o cliente confirmar: texto padrão (o administrador troca em Configurações) e chave Pix da empresa
 const PIX_EMPRESA="67134829000158",MSG_RESUMO=`Preciso que *LEIA COM ATENÇÃO* e confirme caso esteja de acordo.
 
@@ -286,7 +286,9 @@ const pagoP=p=>r2((p.pagamentos||[]).reduce((a,x)=>a+(+x.valor||0),0));
 function encargos(p,c,ref){
   ref=ref||today();
   const atraso=Math.max(0,days(p.venc,ref));
-  const multa=atraso>0?r2(p.valor*(+(c.multa??cfg("multa")))/100):0;
+  // multa fixa em reais (p.multaFixa): alguém respondeu "sim" à pergunta do atraso; entra no lugar da multa em %
+  const fixa=r2(+(p.multaFixa||{}).valor||0);
+  const multa=fixa>0?fixa:atraso>0?r2(p.valor*(+(c.multa??cfg("multa")))/100):0;
   const mora=atraso>0?r2(p.valor*(+(c.mora??cfg("mora")))/100*atraso):0;
   const total=r2(p.valor+multa+mora), pago=pagoP(p);
   return {atraso,multa,mora,total,pago,devido:Math.max(0,r2(total-pago))};
@@ -804,6 +806,7 @@ VIEWS.ajustes=()=>`<section class="panel"><header><h2>Padrões da carteira</h2><
   <label class="f">Taxa de juros padrão (% por período)<input name="taxa" id="cfgTaxa" type="number" step="0.01" min="0" value="${cfg("taxa")}"></label>
   <label class="f">Saldo inicial do caixa (R$)<input name="saldoInicial" id="cfgSaldo" type="number" step="0.01" value="${cfg("saldoInicial")}"></label>
   <label class="f">Multa por atraso (% da parcela, uma vez)<input name="multa" id="cfgMulta" type="number" step="0.01" min="0" value="${cfg("multa")}"></label>
+  <label class="f">Multa fixa por atraso (R$)<input name="multaFixa" type="number" step="0.01" min="0" value="${cfg("multaFixa")}"><span class="muted" style="font-weight:400">O sistema pergunta se quer adicionar ao receber ou cobrar uma parcela atrasada. 0 desliga. Se mudar, mude também na mensagem do resumo.</span></label>
   <label class="f">Juros de mora (% da parcela por dia)<input name="mora" id="cfgMora" type="number" step="0.001" min="0" value="${cfg("mora")}"></label>
   <label class="f">Dias de atraso para entrar em Inadimplentes<input name="corteDias" id="cfgCorte" type="number" step="1" min="1" value="${corte()}"><span class="muted" style="font-weight:400">Contratos marcados à mão entram antes disso.</span></label>
   <label class="f full">Mensagem de cobrança<textarea name="msg" id="cfgMsg">${esc(cfg("msg"))}</textarea><span class="muted" style="font-weight:400">Use {nome}, {parcela}, {valor}, {vencimento} e {atraso}.</span></label>
@@ -867,9 +870,9 @@ function verContrato(id){
     const dv=(p.pagamentos||[]).map(g=>divPag(c,p,g)),jPrev=r2((+p.valor||0)-capPrev(c,p));
     const capJur=dv.length?`<td class="num">${money(r2(dv.reduce((a,x)=>a+x.capital,0)))}</td><td class="num">${money(r2(dv.reduce((a,x)=>a+x.juros,0)))}</td>`
       :`<td class="num muted" title="Previsto">${money(r2(p.valor-jPrev))}</td><td class="num muted" title="Previsto">${money(jPrev)}</td>`;
-    const enc=!quitadaP(p)&&e.multa+e.mora>0?nota(`+ ${money(r2(e.multa+e.mora))} de multa e mora`):"";
+    const enc=!quitadaP(p)&&e.multa+e.mora>0?nota(`+ ${money(r2(e.multa+e.mora))} de ${!e.mora?"multa":!e.multa?"mora":"multa e mora"}`):"";
     const rem=(p.remarcacoes||[]).length?`<div class="muted" style="font-size:12px;line-height:1.35;max-width:170px;white-space:normal">remarcada (era ${fdate(p.remarcacoes[0].de)})${p.remarcacoes.at(-1).motivo?" · "+esc(p.remarcacoes.at(-1).motivo):""}</div>`:"";
-    return `<tr><td>${p.n}</td><td>${fdate(p.venc)}${rem}</td><td class="num">${money(p.valor)}${acr}${enc}</td>${capJur}<td class="num">${money(e.pago)}${rep}</td><td>${st}</td><td><div class="row">${!quitadaP(p)&&!c.cancelado?`<button class="sm pri" data-act="pagar" data-id="${c.id}" data-n="${p.n}">Receber</button><button class="sm" data-act="cobrar" data-id="${c.id}" data-n="${p.n}">Cobrar</button>${c.pendente?"":`<button class="sm" data-act="remarcar" data-id="${c.id}" data-n="${p.n}">Remarcar</button>`}`:""}${(p.pagamentos||[]).length?`<button class="sm" data-act="estornar" data-id="${c.id}" data-n="${p.n}">Estornar</button>`:""}</div></td></tr>`}).join("")}</tbody></table></div></section>
+    return `<tr><td>${p.n}</td><td>${fdate(p.venc)}${rem}</td><td class="num">${money(p.valor)}${acr}${enc}</td>${capJur}<td class="num">${money(e.pago)}${rep}</td><td>${st}</td><td><div class="row">${!quitadaP(p)&&!c.cancelado?`<button class="sm pri" data-act="pagar" data-id="${c.id}" data-n="${p.n}">Receber</button><button class="sm" data-act="cobrar" data-id="${c.id}" data-n="${p.n}">Cobrar</button>${c.pendente?"":`<button class="sm" data-act="remarcar" data-id="${c.id}" data-n="${p.n}">Remarcar</button>`}`:""}${p.multaFixa&&!quitadaP(p)&&!(p.pagamentos||[]).length&&souAdmin()?`<button class="sm" data-act="tirarMulta" data-id="${c.id}" data-n="${p.n}">Tirar multa</button>`:""}${(p.pagamentos||[]).length?`<button class="sm" data-act="estornar" data-id="${c.id}" data-n="${p.n}">Estornar</button>`:""}</div></td></tr>`}).join("")}</tbody></table></div></section>
   <div class="row">${!c.cancelado&&statusC(c)!=="quitado"?`${btnInad(c)}<button data-act="cancelarC" data-id="${id}">Cancelar contrato</button>`:""}<button class="danger" data-act="delContrato" data-id="${id}">Excluir contrato</button><button data-act="verCliente" data-id="${c.clienteId}">Ver cliente</button></div>`);
 }
 
@@ -1065,12 +1068,35 @@ function enviarResumo(cid){
   const w=$("#waRes");if(w){w.href=link();if(adm)$("#resTxt").addEventListener("input",()=>{w.href=link()})}
   $("#cpRes").onclick=()=>copiar(atual(),"Resumo copiado");
 }
+// Parcela atrasada sem a multa fixa: pergunta se quer somar e depois segue para onde a pessoa ia (receber ou cobrar).
+// "Não" não grava nada: a pergunta volta na próxima vez.
+function perguntaMulta(cid,n,segue){
+  const c=S.contratos.find(x=>x.id===cid),v=r2(+cfg("multaFixa")||0),p=c&&!isSaldo(c)&&(c.parcelas||[]).find(x=>x.n===n);
+  const e=p&&!quitadaP(p)&&!c.cancelado&&!c.pendente&&encargos(p,c);
+  if(!e||!e.atraso||p.multaFixa||!(v>0)){segue();return}
+  const com=r2(e.devido-e.multa+v);
+  openModal(`<h3>Adicionar a multa de ${money(v)}?</h3><div class="muted">${esc(cli(c.clienteId).nome)} · parcela ${n}/${c.parcelas.length}, venceu em ${fdate(p.venc)} (${e.atraso} dia${e.atraso>1?"s":""} de atraso).</div>
+  <div class="calc"><div><span>Devido sem esta multa</span><span>${money(e.devido)}</span></div><div class="t"><span>Devido com a multa</span><span>${money(com)}</span></div></div>
+  ${e.multa>0?`<div class="muted" style="font-size:12.5px">Ela entra no lugar da multa em % do contrato (${money(e.multa)}).</div>`:""}
+  <div class="row end"><button data-act="close">Voltar</button><button id="mNao">Não, seguir sem multa</button><button class="pri" id="mSim">Sim, adicionar</button></div>`);
+  $("#mNao").onclick=()=>{closeTop();segue()};
+  $("#mSim").onclick=async ev=>{ev.target.disabled=true;
+    const c2=S.contratos.find(x=>x.id===cid),p2=c2&&c2.parcelas.find(x=>x.n===n); // o contrato como está agora
+    if(!p2||c2.cancelado||quitadaP(p2)){closeTop();toast("Esta parcela não está mais em aberto.");return}
+    try{if(!p2.multaFixa)await upd("contratos",cid,{parcelas:c2.parcelas.map(x=>x.n===n?{...x,multaFixa:{valor:v,em:new Date().toISOString(),por:eu().nome||""}}:x)});
+      closeTop();toast("Multa adicionada à parcela "+n);if($(".drawer"))verContrato(cid);segue()}catch(_){closeTop()}};
+}
+function tirarMulta(cid,n){
+  confirmar(`Tirar a multa da parcela ${n}?`,async()=>{const c=S.contratos.find(x=>x.id===cid),p=c&&c.parcelas.find(x=>x.n===n);
+    if(!p||quitadaP(p)||(p.pagamentos||[]).length){toast("Esta parcela já tem pagamento.");return}
+    try{await upd("contratos",cid,{parcelas:c.parcelas.map(x=>{if(x.n!==n)return x;const {multaFixa,...resto}=x;return resto})});toast("Multa retirada");setTimeout(()=>verContrato(cid),300)}catch(_){}},"Tirar multa");
+}
 function formPagar(cid,n){
   const c=S.contratos.find(x=>x.id===cid),p=c&&c.parcelas.find(x=>x.n===n);if(!p)return;
   const prox=c.parcelas.find(x=>x.n>n&&!quitadaP(x));
   const e=encargos(p,c),cap0=capFalta(c,p),jur0=Math.max(0,r2(e.devido-cap0));
   openModal(`<h3>Receber parcela ${p.n}/${c.parcelas.length} · ${esc(cli(c.clienteId).nome)}</h3>
-  <div class="calc"><div><span>Valor da parcela</span><span>${money(p.valor)}</span></div><div class="muted"><span>capital ${money(capPrev(c,p))} + juros ${money(r2(p.valor-capPrev(c,p)))}</span><span></span></div>${e.atraso?`<div><span>Multa (${esc(c.multa)}%)</span><span>${money(e.multa)}</span></div><div><span>Mora (${e.atraso} dias × ${esc(c.mora)}%)</span><span>${money(e.mora)}</span></div>`:""}${e.pago?`<div><span>Já pago</span><span>− ${money(e.pago)}</span></div>`:""}<div class="t"><span>Total devido hoje</span><span>${money(e.devido)}</span></div></div>
+  <div class="calc"><div><span>Valor da parcela</span><span>${money(p.valor)}</span></div><div class="muted"><span>capital ${money(capPrev(c,p))} + juros ${money(r2(p.valor-capPrev(c,p)))}</span><span></span></div>${p.multaFixa?`<div><span>Multa por atraso</span><span>${money(e.multa)}</span></div>`:e.atraso?`<div><span>Multa (${esc(c.multa)}%)</span><span>${money(e.multa)}</span></div>`:""}${e.atraso?`<div><span>Mora (${e.atraso} dias × ${esc(c.mora)}%)</span><span>${money(e.mora)}</span></div>`:""}${e.pago?`<div><span>Já pago</span><span>− ${money(e.pago)}</span></div>`:""}<div class="t"><span>Total devido hoje</span><span>${money(e.devido)}</span></div></div>
   <form id="fPag" class="form">
   <label class="f">Capital (R$)<input name="pcap" type="number" step="0.01" min="0" value="${cap0.toFixed(2)}"></label>
   <label class="f">Juros (R$)<input name="pjuros" type="number" step="0.01" min="0" value="${jur0.toFixed(2)}" placeholder="0,00"></label>
@@ -1283,9 +1309,10 @@ document.addEventListener("click",async e=>{
     case"pagar":{const c=S.contratos.find(x=>x.id===id);
       if(!podeReceber()){toast("Só o administrador dá baixa em pagamentos.");break}
       if(c&&c.pendente){toast("Este contrato ainda aguarda a confirmação do Pix.");break}
-      isSaldo(c)?formPagarSaldo(id):formPagar(id,n);break}
+      isSaldo(c)?formPagarSaldo(id):perguntaMulta(id,n,()=>formPagar(id,n));break}
+    case"tirarMulta":tirarMulta(id,n);break;
     case"confirmarPix":formConfirmarPix(id);break;
-    case"cobrar":mensagem(id,n);break;
+    case"cobrar":perguntaMulta(id,n,()=>mensagem(id,n));break;
     case"avisar":{const x=lembretesHoje().find(y=>y.id===id);if(x&&!x.aviso)put("avisos",{id,quando:new Date().toISOString(),por:window.__ccUsuario||"",contratoId:x.c.id,clienteId:x.c.clienteId,venc:x.p.venc,falta:x.falta}).catch(()=>{});break} // o link abre o WhatsApp normalmente
     case"estornar":estornar(id,n);break;
     case"estornarSaldo":estornarSaldo(id);break;
@@ -1322,7 +1349,7 @@ document.addEventListener("input",e=>{
 });
 document.addEventListener("submit",async e=>{
   if(e.target.id!=="fCfg")return;e.preventDefault();const d=formData(e.target);
-  try{if(!canWrite)throw 0;await db.doc("config/geral").set({nome:d.nome,taxa:+d.taxa,saldoInicial:+d.saldoInicial||0,multa:+d.multa,mora:+d.mora,corteDias:Math.max(1,parseInt(d.corteDias)||1),msg:d.msg,pixEmpresa:(d.pixEmpresa||"").trim(),msgResumo:(d.msgResumo||"").trim(),empresaPublica:(d.empresaPublica||"").trim(),avisoPrivacidade:(d.avisoPrivacidade||"").trim(),rotas:(d.rotas||"").split(",").map(x=>x.trim()).filter(Boolean).join(", "),operadorRecebe:d.operadorRecebe==="on",metas:lerMetas(e.target)});toast("Configurações salvas")}catch(_){toast("Não foi possível salvar.")}
+  try{if(!canWrite)throw 0;await db.doc("config/geral").set({nome:d.nome,taxa:+d.taxa,saldoInicial:+d.saldoInicial||0,multa:+d.multa,multaFixa:Math.max(0,r2(+d.multaFixa||0)),mora:+d.mora,corteDias:Math.max(1,parseInt(d.corteDias)||1),msg:d.msg,pixEmpresa:(d.pixEmpresa||"").trim(),msgResumo:(d.msgResumo||"").trim(),empresaPublica:(d.empresaPublica||"").trim(),avisoPrivacidade:(d.avisoPrivacidade||"").trim(),rotas:(d.rotas||"").split(",").map(x=>x.trim()).filter(Boolean).join(", "),operadorRecebe:d.operadorRecebe==="on",metas:lerMetas(e.target)});toast("Configurações salvas")}catch(_){toast("Não foi possível salvar.")}
 });
 $("#menuBtn").onclick=e=>{e.stopPropagation();$("#side").classList.toggle("open")};
 document.addEventListener("click",e=>{const s=$("#side");if(s.classList.contains("open")&&!s.contains(e.target)&&!e.target.closest("#menuBtn"))s.classList.remove("open")},true); // tocar fora fecha o menu no celular

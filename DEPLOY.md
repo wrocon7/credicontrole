@@ -276,7 +276,10 @@ O script cria o usuário `volume@teste.local` e grava a senha em `login-volume.t
   `comprovante` não muda pela API de documentos. Excluir o contrato apaga o comprovante. A cópia de segurança (JSON)
   **não** inclui os comprovantes, como as fotos. Clientes ganham `chavePix` (opcional, também no pré-cadastro público).
 - **Resumo do contrato (dez/2026):** "Enviar resumo" monta o texto de `config/geral.msgResumo` (vazio = `MSG_RESUMO` no
-  HTML) com a chave `pixEmpresa`. O administrador edita antes de enviar. A multa de R$ 50 é só texto, não entra no cálculo.
+  HTML) com a chave `pixEmpresa`. O administrador edita antes de enviar.
+- **Multa fixa (dez/2026):** `config/geral.multaFixa` (padrão 50; 0 desliga). Ao receber ou cobrar parcela atrasada a tela
+  pergunta; o "sim" grava `parcela.multaFixa = {valor, em, por}`, que em `encargos` substitui a multa em % (a mora segue).
+  O operador só acrescenta, no valor configurado e em parcela vencida; só o administrador tira. Saldo devedor não tem.
 - **Datas gravadas em UTC** (`criadoEm`, `fotoEm`, `comprovante.em`): mostre com `diaDe`/`horaDe` (horário de Brasília),
   nunca com `slice(0,10)`, que adianta um dia depois das 21h.
 - **Capital pela tabela do contrato (nov/2026):** o capital previsto de cada parcela segue a tabela Price (amortização

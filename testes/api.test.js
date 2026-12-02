@@ -186,6 +186,16 @@ try {
   await chama("PATCH", k5, { parcelas: [{ ...r1, venc: "2026-03-02", remarcacoes: [rem], quitada: true, pagamentos: [{ data: "2026-03-02", valor: 200, txId: "tr" }] }, r2] }, adm);
   confere("parcela paga não é remarcada", (await chama("PATCH", k5, { parcelas: [{ ...r1, venc: "2026-03-09", remarcacoes: [rem, { ...rem, de: "2026-03-02", para: "2026-03-09" }], quitada: true, pagamentos: [{ data: "2026-03-02", valor: 200, txId: "tr" }] }, r2] }, opc)).status === 403);
   const JPEG_BIN = Buffer.from(JPEG.split(",")[1], "base64");
+  // multa fixa do atraso: o operador só acrescenta, no valor de Configurações (50 por padrão), em parcela vencida
+  const k6 = "/api/doc/contratos/k6", m1 = { n: 1, venc: "2026-01-25", valor: 200, pagamentos: [] }, m2f = { n: 2, venc: "2099-01-25", valor: 200, pagamentos: [] };
+  await chama("PUT", k6, { clienteId: "cx", valor: 300, taxa: 10, modalidade: "simples", dataContrato: "2026-01-01", multa: 0, mora: 0, parcelas: [m1, m2f] }, adm);
+  const mf = v => ({ multaFixa: { valor: v, em: "2026-02-01T12:00:00Z", por: "Operador Teste" } });
+  confere("operador não põe multa de outro valor", (await chama("PATCH", k6, { parcelas: [{ ...m1, ...mf(80) }, m2f] }, opc)).status === 403);
+  confere("operador não põe multa em parcela a vencer", (await chama("PATCH", k6, { parcelas: [m1, { ...m2f, ...mf(50) }] }, opc)).status === 403);
+  confere("operador adiciona a multa na parcela vencida", (await chama("PATCH", k6, { parcelas: [{ ...m1, ...mf(50) }, m2f] }, opc)).status === 200);
+  confere("operador não tira a multa", (await chama("PATCH", k6, { parcelas: [m1, m2f] }, opc)).status === 403);
+  confere("multa inválida é recusada", (await chama("PATCH", k6, { parcelas: [{ ...m1, multaFixa: { valor: "50" } }, m2f] }, adm)).status === 400);
+  confere("administrador tira a multa", (await chama("PATCH", k6, { parcelas: [m1, m2f] }, adm)).status === 200);
   // comprovante do Pix: foto ou PDF de verdade, de quem vê o contrato; trocar, só o administrador
   const PDF = Buffer.concat([Buffer.from("%PDF-1.4\n"), Buffer.alloc(500, 32), Buffer.from("\n%%EOF")]);
   const sobe = async (id, tipo, corpo, cookie) => { const r = await fetch(BASE + "/api/comprovante/" + id, { method: "POST", headers: { "Content-Type": tipo, ...(cookie ? { Cookie: cookie } : {}) }, body: corpo }); return { status: r.status, json: await r.json().catch(() => null) }; };

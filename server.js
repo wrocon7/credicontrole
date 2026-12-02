@@ -207,7 +207,11 @@ app.get("/api/dados", exige(), assincrono(async (req, res) => {
   if (req.u.papel !== "admin") r.docs = await visaoDoOperador(req.u, r.docs, desde === 0);
   res.json(r);
 }));
-const opcoesDe = async u => (u.papel === "admin" ? {} : { operadorRecebe: !!(await db.ler("config", "geral"))?.operadorRecebe });
+const opcoesDe = async u => {
+  if (u.papel === "admin") return {};
+  const g = (await db.ler("config", "geral")) || {};
+  return { operadorRecebe: !!g.operadorRecebe, multaFixa: +(g.multaFixa ?? 50), hoje: hojeBR() }; // 50: o mesmo padrão da tela
+};
 
 // Limites do operador que dependem de outros registros: só mexe em cliente da própria rota, e o contrato que ele
 // lança nasce pendente, até o administrador confirmar o Pix. Devolve o motivo da recusa, ou null.
