@@ -210,7 +210,7 @@ app.get("/api/dados", exige(), assincrono(async (req, res) => {
 const opcoesDe = async u => {
   if (u.papel === "admin") return {};
   const g = (await db.ler("config", "geral")) || {};
-  return { operadorRecebe: !!g.operadorRecebe, multaFixa: +(g.multaFixa ?? 50), moraDia: +(g.mora ?? 0.33), hoje: hojeBR() }; // 50 e 0,33: os mesmos padrões da tela
+  return { operadorRecebe: !!g.operadorRecebe, moraPadrao: +(g.mora ?? 0.33), hoje: hojeBR() }; // 0,33: o mesmo padrão da tela
 };
 
 // Limites do operador que dependem de outros registros: só mexe em cliente da própria rota, e o contrato que ele

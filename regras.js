@@ -59,12 +59,12 @@ export function proibido(u, op, col, antes, novo, opc = {}) {
       if (ar.some((x, j) => !igual(x, nr[j]))) return "Só o administrador altera as parcelas de um contrato.";
       if (p.venc !== q.venc ? (p.quitada || nr.length !== ar.length + 1 || rm.de !== p.venc || rm.para !== q.venc) : nr.length !== ar.length)
         return "Só dá para remarcar o vencimento de uma parcela em aberto, registrando a remarcação.";
-      // multa fixa do atraso: o operador só acrescenta, no valor de Configurações, numa parcela em aberto e vencida
-      if (!igual(p.multaFixa, q.multaFixa) && (p.multaFixa || p.quitada || !(opc.multaFixa > 0) || q.multaFixa?.valor !== opc.multaFixa || !(p.venc < opc.hoje)))
-        return "A multa só entra em parcela vencida, no valor de Configurações. Só o administrador tira ou muda.";
-      // juros por dia aceitos na pergunta: mesma regra, e só quando o contrato não tem mora própria
-      if (!igual(p.moraDia, q.moraDia) && (p.moraDia || p.quitada || !(opc.moraDia > 0) || q.moraDia?.valor !== opc.moraDia || +(antes.mora ?? opc.moraDia) > 0 || !(p.venc < opc.hoje)))
-        return "Os juros por dia só entram em parcela vencida de contrato sem mora, na taxa de Configurações. Só o administrador tira ou muda.";
+      // multa do atraso: o operador escolhe o valor, mas só acrescenta, numa parcela em aberto e vencida
+      if (!igual(p.multaFixa, q.multaFixa) && (p.multaFixa || p.quitada || !(p.venc < opc.hoje)))
+        return "A multa só entra em parcela vencida e em aberto. Só o administrador tira ou muda.";
+      // juros por dia: mesma regra, e só quando o contrato não tem mora própria
+      if (!igual(p.moraDia, q.moraDia) && (p.moraDia || p.quitada || +(antes.mora ?? opc.moraPadrao) > 0 || !(p.venc < opc.hoje)))
+        return "Os juros por dia só entram em parcela vencida de contrato sem mora. Só o administrador tira ou muda.";
       // pagamento a menor: o valor da parcela só muda pelo que foi repassado junto com um pagamento novo
       const aa = p.acrescimos || [], na = q.acrescimos || [];
       if (aa.some((x, j) => !igual(x, na[j]))) return "Só o administrador altera as parcelas de um contrato.";
@@ -87,6 +87,7 @@ const pagamentoOk = g => g && typeof g === "object" && dataISO(g.data) && numero
 export function invalido(col, id, d) {
   if (col === "clientes" && (typeof d.nome !== "string" || !d.nome.trim())) return "Cliente sem nome.";
   if (col === "transacoes" && (!["entrada", "saida"].includes(d.tipo) || !numero(d.valor) || d.valor <= 0 || !dataISO(d.data))) return "Lançamento inválido: confira tipo, valor e data.";
+  if (col === "transacoes" && d.multa != null && (!numero(d.multa) || d.multa < 0 || d.multa > d.valor + 0.01)) return "Multa do lançamento inválida.";
   if (col === "config" && id === "lembretes" && (!Array.isArray(d.dias) || !d.dias.length || d.dias.length > 10 || d.dias.some(n => !Number.isInteger(n) || n < -60 || n > 30))) return "Dias de lembrete inválidos.";
   if (col === "contratos") {
     if (typeof d.clienteId !== "string" || !d.clienteId) return "Contrato sem cliente.";
@@ -111,6 +112,7 @@ export function invalido(col, id, d) {
         if ((p.pagamentos || []).some(g => (g.motivo != null && (typeof g.motivo !== "string" || g.motivo.length > 300)) ||
           (g.repasse != null && (typeof g.repasse !== "object" || !numero(g.repasse.valor) || g.repasse.valor <= 0 || !numero(g.repasse.reduz) || g.repasse.reduz < 0 || !numero(g.repasse.juros) || g.repasse.juros < 0))))
           return "Pagamento a menor inválido.";
+        if ((p.pagamentos || []).some(g => g.multa != null && (!numero(g.multa) || g.multa < 0 || g.multa > (g.juros ?? 0) + 0.01))) return "Multa do pagamento inválida: ela faz parte dos juros.";
         // divisão do pagamento entre juros e capital: as duas partes somam o valor recebido
         if ((p.pagamentos || []).some(g => (g.juros != null || g.capital != null) && (!numero(g.juros) || !numero(g.capital) || g.juros < 0 || g.capital < 0 || Math.abs(g.juros + g.capital - g.valor) > 0.01)))
           return "Pagamento inválido: juros e capital precisam somar o valor recebido.";
