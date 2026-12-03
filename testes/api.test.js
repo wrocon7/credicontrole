@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { assinaComprovante, confereComprovante } from "../auth.js";
+import { fotoEmPdf } from "../pdf.js";
 
 const raiz = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PORTA = 3399, BASE = `http://127.0.0.1:${PORTA}`;
@@ -220,11 +221,15 @@ try {
   confere("comprovante abre com o tipo certo", vc.status === 200 && vc.headers.get("content-type") === "application/pdf" && Buffer.from(await vc.arrayBuffer()).equals(PDF));
   confere("operador não troca um comprovante que já existe", (await sobe("k5", "image/jpeg", JPEG_BIN, opc)).status === 403);
   const pega = u => fetch(BASE + u, { redirect: "manual" }), lk = (await chama("GET", "/api/comprovante/k5/link", null, opc)).json?.caminho;
-  const aberto = await pega(lk);
-  confere("link do comprovante abre sem login", aberto.status === 200 && aberto.headers.get("cache-control").includes("no-store") && Buffer.from(await aberto.arrayBuffer()).equals(PDF));
+  const pagLk = await pega(lk), htmlLk = await pagLk.text();
+  confere("link abre a página com o botão de baixar, sem login", pagLk.status === 200 && pagLk.headers.get("cache-control").includes("no-store") && htmlLk.includes('href="?baixar=1"') && !htmlLk.includes("<img"));
+  const baixado = await pega(lk + "?baixar=1");
+  confere("PDF é baixado como está", /^attachment/.test(baixado.headers.get("content-disposition")) && Buffer.from(await baixado.arrayBuffer()).equals(PDF));
+  const aberto = await pega(lk + "?ver=1");
+  confere("arquivo do link abre sem login", aberto.status === 200 && aberto.headers.get("cache-control").includes("no-store") && Buffer.from(await aberto.arrayBuffer()).equals(PDF));
   confere("gerar o link exige login", (await chama("GET", "/api/comprovante/k5/link")).status === 401);
   const [, , idL, venceL, assL] = lk.split("/");
-  confere("link com assinatura errada é recusado", (await pega(`/comprovante/${idL}/${venceL}/${assL.slice(0, -1)}${assL.endsWith("A") ? "B" : "A"}`)).status === 404 && (await pega(`/comprovante/${idL}/${venceL}/x`)).status === 404);
+  confere("link com assinatura errada é recusado", (await pega(`/comprovante/${idL}/${venceL}/${assL.slice(0, -1)}${assL.endsWith("A") ? "B" : "A"}`)).status === 404 && (await pega(`/comprovante/${idL}/${venceL}/x`)).status === 404 && (await pega(`/comprovante/${idL}/${venceL}/x?baixar=1`)).status === 404);
   confere("link com a validade mudada é recusado", (await pega(`/comprovante/${idL}/${+venceL + 1}/${assL}`)).status === 404);
   confere("link não serve para outro contrato", (await pega(`/comprovante/k6/${venceL}/${assL}`)).status === 404);
   const futuro = String(Date.now() + 1e6);
@@ -232,7 +237,14 @@ try {
   confere("operador não mexe no comprovante pela ficha do contrato", (await chama("PATCH", k5, { comprovante: null }, opc)).status === 403);
   confere("link continua valendo antes da troca", (await pega(lk)).status === 200);
   confere("administrador troca o comprovante", (await sobe("k5", "image/jpeg", JPEG_BIN, adm)).status === 200 && (await docs()).find(d => d.id === "k5").dados.comprovante?.tipo === "image/jpeg");
-  confere("trocar o comprovante derruba o link antigo", (await pega(lk)).status === 404);
+  confere("trocar o comprovante derruba o link antigo", (await pega(lk)).status === 404 && (await pega(lk + "?baixar=1")).status === 404);
+  const semConv = await pega((await chama("GET", "/api/comprovante/k5/link", null, opc)).json.caminho + "?baixar=1");
+  confere("foto que não dá para converter baixa no original", semConv.headers.get("content-type") === "image/jpeg" && /^attachment/.test(semConv.headers.get("content-disposition")));
+  const FOTO = Buffer.from("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDACgcHiMeGSgjISMtKygwPGRBPDc3PHtYXUlkkYCZlo+AjIqgtObDoKrarYqMyP/L2u71////m8H////6/+b9//j/wAALCAAIAAgBAREA/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/9oACAEBAAA/AL1f/9k=", "base64"); // JPG de verdade, 8x8
+  await sobe("k5", "image/jpeg", FOTO, adm);
+  const lkFoto = (await chama("GET", "/api/comprovante/k5/link", null, opc)).json.caminho, emPdf = await pega(lkFoto + "?baixar=1"), bytesPdf = Buffer.from(await emPdf.arrayBuffer());
+  confere("foto aparece na página e baixa em PDF", (await (await pega(lkFoto)).text()).includes('<img src="?ver=1"') && emPdf.headers.get("content-type") === "application/pdf" && /attachment.*\.pdf"/.test(emPdf.headers.get("content-disposition")) && bytesPdf.subarray(0, 5).toString() === "%PDF-" && bytesPdf.includes(FOTO), emPdf.headers.get("content-type"));
+  confere("foto estragada não derruba a conversão", fotoEmPdf("image/jpeg", JPEG_BIN.subarray(0, 30)) === null && fotoEmPdf("image/png", Buffer.alloc(10)) === null);
   // pagamento a menor: o que faltou vai para a próxima parcela, com motivo e juros
   const q1 = { n: 1, venc: "2026-02-10", valor: 200, pagamentos: [] }, q2 = { n: 2, venc: "2026-03-10", valor: 200, pagamentos: [] };
   const k4 = "/api/doc/contratos/k4";

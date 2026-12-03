@@ -11,6 +11,7 @@ import * as lembretes from "./lembretes.js";
 import { hojeBR } from "./calculo.js";
 import { proibido, invalido, faltamNoCliente } from "./regras.js";
 import { enviar, emailConfigurado } from "./email.js";
+import { fotoEmPdf } from "./pdf.js";
 import { hashSenha, confereSenha, hashFraco, HASH_FALSO, SENHA_MAX, criarToken, lerToken, lerCookies, limitador, cpfValido, DURACAO_SESSAO, assinaComprovante, confereComprovante } from "./auth.js";
 
 const raiz = path.dirname(fileURLToPath(import.meta.url));
@@ -20,6 +21,7 @@ const AVISO_PADRAO = "Os dados informados serão usados apenas para analisar o s
 
 const ler = nome => readFileSync(path.join(raiz, "public", nome), "utf8");
 const PAGINAS = {
+  comprovante: ler("comprovante.html"),
   index: `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"></head><body><script src="/assets/web.js"></script>\n${readFileSync(path.join(raiz, "app", "credicontrole.html"), "utf8")}\n</body></html>`,
   login: ler("login.html"), cadastro: ler("cadastro.html"), usuarios: ler("usuarios.html"),
   auditoria: ler("auditoria.html"), "trocar-senha": ler("trocar-senha.html"), lembretes: ler("lembretes.html"),
@@ -344,14 +346,20 @@ app.get("/api/comprovante/:id/link", exige(), assincrono(async (req, res) => {
   const dia = 86400e3, vence = (Math.floor(Date.now() / dia) + DIAS_LINK + 1) * dia; // o mesmo dia gera o mesmo link
   res.json({ caminho: `/comprovante/${encodeURIComponent(req.params.id)}/${vence}/${assinaComprovante(req.params.id, String(vence), c.comprovante.em)}`, dias: DIAS_LINK });
 }));
-const aberturas = limitador(60, 15 * 60e3);
+// O link abre uma página com a foto e o botão Baixar em PDF; ?ver=1 é o arquivo original e ?baixar=1 é o PDF.
+const aberturas = limitador(150, 15 * 60e3);
 app.get("/comprovante/:id/:vence/:assinatura", assincrono(async (req, res) => {
   const { id, vence, assinatura } = req.params, nao = (st, t) => res.status(st).set("Cache-Control", "no-store").type("text/plain").send(t);
   if (!aberturas(req.ipCliente)) return nao(429, "Muitas tentativas. Espere 15 minutos.");
   const c = await db.ler("contratos", id);
   if (!c?.comprovante || !confereComprovante(id, vence, c.comprovante.em, assinatura)) return nao(404, "Este link venceu ou não existe mais. Peça um novo a quem enviou.");
+  const foto = c.comprovante.tipo !== "application/pdf";
+  if (!req.query.ver && !req.query.baixar) return res.set("Cache-Control", "no-store").type("html").send(PAGINAS.comprovante.replace("<!--VER-->", foto
+    ? '<a class="bt" href="?ver=1">Abrir a foto</a><img src="?ver=1" alt="Comprovante do Pix">' : '<a class="bt" href="?ver=1">Abrir o comprovante</a>'));
   const f = await db.comprovantes.ler(id);
-  return f ? mandaComprovante(req, res, f) : nao(404, "Este link venceu ou não existe mais. Peça um novo a quem enviou.");
+  if (!f) return nao(404, "Este link venceu ou não existe mais. Peça um novo a quem enviou.");
+  const pdf = req.query.baixar && foto ? fotoEmPdf(f.tipo, Buffer.from(f.dados)) : null; // sem conversão, vai a foto original
+  return mandaComprovante(req, res, pdf ? { tipo: "application/pdf", dados: pdf } : f);
 }));
 app.get("/api/comprovante/:id", exige(), assincrono(async (req, res) => {
   const c = await contratoVisivel(req, req.params.id), f = c && await db.comprovantes.ler(req.params.id);
