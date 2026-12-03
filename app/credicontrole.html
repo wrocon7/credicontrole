@@ -1041,7 +1041,7 @@ function anexarComp(cid){
 // o comprovante sem login (assinado, com validade). No celular, Compartilhar manda o arquivo de verdade, sem precisar do endereço;
 // no computador a foto também fica copiada, para quem quiser colar.
 async function linkComp(c){
-  try{const r=await fetch("/api/comprovante/"+encodeURIComponent(c.id)+"/link");if(!r.ok)throw 0;const j=await r.json();return {linha:"\n\nComprovante do Pix: "+location.origin+j.caminho,dias:j.dias}}
+  try{const r=await fetch("/api/comprovante/"+encodeURIComponent(c.id)+"/link");if(!r.ok)throw 0;const j=await r.json();return {linha:"\n\nClique no link em azul para ter acesso ao comprovante:\n"+location.origin+j.caminho,dias:j.dias}}
   catch(_){toast("Não deu para gerar o link do comprovante. A mensagem vai sem ele.");return {linha:"",dias:0}}
 }
 // Devolve o aviso, os botões e a função que liga os botões (chamar depois do openModal). atual() = texto na hora do clique.
