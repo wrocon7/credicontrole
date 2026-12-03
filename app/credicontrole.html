@@ -1037,19 +1037,39 @@ function anexarComp(cid){
   const inp=document.createElement("input");inp.type="file";inp.accept="image/*,application/pdf";
   inp.onchange=async()=>{const f=inp.files[0];if(f&&await subirComp(cid,f))setTimeout(()=>verContrato(cid),300)};inp.click();
 }
-// Mandar o comprovante ao cliente: no celular, Compartilhar entrega o arquivo direto no WhatsApp; no computador,
-// abre a conversa com a mensagem e o arquivo é baixado para anexar (o WhatsApp não recebe arquivo por link).
+// Mandar o comprovante junto com uma mensagem. O link do WhatsApp só leva texto, então: no celular, Compartilhar entrega texto e
+// arquivo; no computador, a imagem é copiada para colar (Ctrl+V) na conversa, e o PDF é baixado para arrastar.
+// Devolve o aviso, os botões e a função que liga os botões (chamar depois do openModal). atual() = texto na hora do clique.
+function envioComp(c,full,atual){
+  const url="/api/comprovante/"+encodeURIComponent(c.id),tipo=c.comprovante.tipo,img=tipo!=="application/pdf",ext={"image/jpeg":"jpg","image/png":"png","application/pdf":"pdf"}[tipo]||"bin";
+  const cel=/Android|iPhone|iPad/i.test(navigator.userAgent)&&!!navigator.canShare&&navigator.canShare({files:[new File(["x"],"t."+ext,{type:tipo})]});
+  const p=t=>`<p class="muted" style="margin:0;font-size:12.5px">${t}</p>`;
+  return {cel,
+    aviso:p(cel?"Toque em <b>Compartilhar</b> e escolha o WhatsApp: o comprovante vai junto com a mensagem. Se o texto não aparecer, cole na conversa: ele já fica copiado."
+      :img?"O comprovante é copiado quando você abre o WhatsApp: na conversa, cole com <b>Ctrl+V</b> e envie."
+      :"O comprovante (PDF) é baixado quando você abre o WhatsApp: arraste o arquivo para a conversa e envie."),
+    botoes:cel?'<button class="pri" id="shComp">Compartilhar</button>':`<a class="btn" href="${url}?baixar=1" download>Baixar comprovante</a>${full?'<button class="pri" id="waComp">Abrir no WhatsApp</button>':""}`,
+    liga(){
+      const blob=fetch(url).then(r=>r.ok?r.blob():Promise.reject(new Error("erro "+r.status)));blob.catch(()=>{});
+      if(cel){$("#shComp").onclick=async()=>{const t=atual();navigator.clipboard?.writeText(t).catch(()=>{});
+        try{await navigator.share({files:[new File([await blob],"comprovante-pix."+ext,{type:tipo})],text:t})}catch(e){if(e.name!=="AbortError")toast(e.name==="NotAllowedError"?"O comprovante acabou de carregar. Toque em Compartilhar de novo.":"Não deu para compartilhar: "+e.message)}};return}
+      // a área de transferência só aceita PNG
+      const png=img?blob.then(async b=>{if(b.type==="image/png")return b;const m=await createImageBitmap(b),k=document.createElement("canvas");k.width=m.width;k.height=m.height;k.getContext("2d").drawImage(m,0,0);
+        return new Promise((ok,nao)=>k.toBlob(x=>x?ok(x):nao(new Error("imagem")),"image/png"))}):null;if(png)png.catch(()=>{});
+      if($("#waComp"))$("#waComp").onclick=async()=>{let copiou=false;
+        if(png)try{await navigator.clipboard.write([new ClipboardItem({"image/png":png})]);copiou=true}catch(_){}
+        if(!copiou){const a=document.createElement("a");a.href=url+"?baixar=1";a.download="";a.click()}
+        toast(copiou?"Comprovante copiado: cole na conversa com Ctrl+V":"Comprovante baixado: arraste para a conversa");
+        window.open(`https://wa.me/${full}?text=${encodeURIComponent(atual())}`,"_blank","noopener")};
+    }};
+}
 function enviarComp(cid){
   const c=S.contratos.find(x=>x.id===cid);if(!c||!c.comprovante)return;
   const cl=cli(c.clienteId),txt=`Olá ${(cl.nome||"").split(" ")[0]}, tudo bem? Segue o comprovante do Pix de ${money(c.valor)} referente ao seu empréstimo. Qualquer dúvida estou à disposição.`;
-  const tel=String(cl.telefone||"").replace(/\D/g,""),full=tel.length>=10&&tel.length<=11?"55"+tel:tel,url="/api/comprovante/"+encodeURIComponent(cid);
-  const ext={"image/jpeg":"jpg","image/png":"png","application/pdf":"pdf"}[c.comprovante.tipo]||"bin";
-  const podeComp=/Android|iPhone|iPad/i.test(navigator.userAgent)&&!!navigator.canShare&&navigator.canShare({files:[new File(["x"],"t."+ext,{type:c.comprovante.tipo})]});
+  const tel=String(cl.telefone||"").replace(/\D/g,""),full=tel.length>=10&&tel.length<=11?"55"+tel:tel,ev=envioComp(c,full,()=>txt);
   openModal(`<h3>Enviar comprovante · ${esc(cl.nome)}</h3><div class="muted">${esc(cl.telefone||"sem telefone")}</div><div class="msgbox" id="msgTxt">${esc(txt)}</div>
-  ${podeComp?'<p class="muted" style="margin:0;font-size:12.5px">Toque em <b>Compartilhar</b> e escolha o WhatsApp: o comprovante vai junto com a mensagem.</p>':'<p class="muted" style="margin:0;font-size:12.5px">Clique em <b>Baixar comprovante</b>, depois em <b>Abrir no WhatsApp</b>, e anexe (ou arraste) o arquivo baixado na conversa.</p>'}
-  <div class="row end"><button data-act="close">Fechar</button>${podeComp?'<button class="pri" id="shComp">Compartilhar</button>':`<a class="btn" href="${url}?baixar=1" download>Baixar comprovante</a>${full?`<a class="btn pri" target="_blank" rel="noopener" href="https://wa.me/${full}?text=${encodeURIComponent(txt)}">Abrir no WhatsApp</a>`:""}`}</div>`);
-  if(podeComp){const arq=fetch(url).then(r=>r.ok?r.blob():Promise.reject(new Error("erro "+r.status))).then(b=>new File([b],"comprovante-pix."+ext,{type:c.comprovante.tipo}));
-    $("#shComp").onclick=async()=>{try{await navigator.share({files:[await arq],text:txt})}catch(e){if(e.name!=="AbortError")toast("Não deu para compartilhar: "+e.message)}}}
+  ${ev.aviso}<div class="row end"><button data-act="close">Fechar</button>${ev.botoes}</div>`);
+  ev.liga();
 }
 // Texto do resumo: o que foi combinado no contrato (valor e data de cada parcela como foram lançados)
 function textoResumo(c){
@@ -1066,11 +1086,13 @@ function textoResumo(c){
 function enviarResumo(cid){
   const c=S.contratos.find(x=>x.id===cid);if(!c)return;
   const cl=cli(c.clienteId),adm=souAdmin(),txt=textoResumo(c),atual=()=>adm?$("#resTxt").value:txt;
-  const tel=String(cl.telefone||"").replace(/\D/g,""),full=tel.length>=10&&tel.length<=11?"55"+tel:tel,link=()=>`https://wa.me/${full}?text=${encodeURIComponent(atual())}`;
+  const tel=String(cl.telefone||"").replace(/\D/g,""),full=tel.length>=10&&tel.length<=11?"55"+tel:tel,link=()=>`https://wa.me/${full}?text=${encodeURIComponent(atual())}`,ev=c.comprovante?envioComp(c,full,atual):null;
   openModal(`<h3>Enviar resumo · ${esc(cl.nome)}</h3><div class="muted">${esc(cl.telefone||"sem telefone")}${adm?" · pode mudar o texto antes de enviar":""}</div>
   ${pixEmpresa()?"":`<div class="banner" style="margin:0">A chave Pix para pagamento está vazia em Configurações.</div>`}
   ${adm?`<textarea id="resTxt" aria-label="Mensagem do resumo" style="min-height:min(380px,45vh);font-size:13px">${esc(txt)}</textarea>`:`<div class="msgbox" id="resTxt">${esc(txt)}</div>`}
-  <div class="row end"><button data-act="close">Fechar</button><button id="cpRes">Copiar texto</button>${full?`<a class="btn pri" id="waRes" target="_blank" rel="noopener">Abrir no WhatsApp</a>`:""}</div>`);
+  ${ev?ev.aviso:`<p class="muted" style="margin:0;font-size:12.5px">Este contrato ainda não tem comprovante do Pix: vai só o texto. Anexe o comprovante no contrato para mandar os dois juntos.</p>`}
+  <div class="row end"><button data-act="close">Fechar</button><button id="cpRes">Copiar texto</button>${full&&(!ev||ev.cel)?`<a class="btn ${ev?"":"pri"}" id="waRes" target="_blank" rel="noopener">${ev?"Só o texto":"Abrir no WhatsApp"}</a>`:""}${ev?ev.botoes:""}</div>`);
+  if(ev)ev.liga();
   const w=$("#waRes");if(w){w.href=link();if(adm)$("#resTxt").addEventListener("input",()=>{w.href=link()})}
   $("#cpRes").onclick=()=>copiar(atual(),"Resumo copiado");
 }
