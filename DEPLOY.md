@@ -277,9 +277,10 @@ O script cria o usuário `volume@teste.local` e grava a senha em `login-volume.t
   **não** inclui os comprovantes, como as fotos. Clientes ganham `chavePix` (opcional, também no pré-cadastro público).
 - **Resumo do contrato (dez/2026):** "Enviar resumo" monta o texto de `config/geral.msgResumo` (vazio = `MSG_RESUMO` no
   HTML) com a chave `pixEmpresa`. O administrador edita antes de enviar.
-- **Comprovante junto com a mensagem (dez/2026):** `envioComp` serve o resumo e o "Enviar ao cliente". O link wa.me só leva texto:
-  no celular usa `navigator.share` (arquivo + texto, com o texto também copiado); no computador copia a imagem (PNG) para colar
-  e baixa o PDF. Mandar sozinho, sem esses toques, exigiria a API oficial do WhatsApp.
+- **Comprovante junto com a mensagem (dez/2026):** o resumo e o "Enviar ao cliente" terminam com um link público assinado,
+  `/comprovante/:id/:vence/:assinatura` (HMAC com `SESSION_SECRET`, 30 dias, 60 aberturas por IP a cada 15 min). Trocar ou apagar o
+  comprovante, ou trocar o `SESSION_SECRET`, derruba os links. No celular, `navigator.share` manda o arquivo sem o link; no
+  computador a imagem é copiada (PNG) para colar. Anexo sem nenhum toque exigiria a API oficial do WhatsApp.
 - **Multa por atraso (dez/2026):** receber ou cobrar parcela atrasada abre os campos R$, % e, se a mora do contrato é 0, juros
   por dia (`config/geral.multaFixa` e `mora` são só a sugestão). "Atrelar ao contrato" grava `parcela.multaFixa = {valor (total
   em R$), reais, pct, em, por}` e `parcela.moraDia`, que `encargos` **soma** com a multa em %. Sem atrelar, o valor vai só para

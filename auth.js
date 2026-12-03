@@ -38,6 +38,13 @@ export const hashFraco = guardada => partes(guardada).N < CUSTO;
 export const HASH_FALSO = await hashSenha(crypto.randomBytes(24).toString("hex"));
 
 const assina = texto => crypto.createHmac("sha256", SEGREDO).update(texto).digest("base64url");
+// Link público do comprovante: só abre com a assinatura certa, até o vencimento. A data do anexo entra na conta:
+// trocar ou apagar o comprovante derruba os links antigos.
+export const assinaComprovante = (id, vence, em) => Buffer.from(assina(JSON.stringify(["comprovante", id, vence, em])), "base64url").toString("hex").slice(0, 32); // só letras e números: o WhatsApp pode cortar "-" ou "_" no fim
+export function confereComprovante(id, vence, em, assinatura) {
+  const a = Buffer.from(assinaComprovante(id, vence, em)), b = Buffer.from(String(assinatura));
+  return +vence > Date.now() && a.length === b.length && crypto.timingSafeEqual(a, b);
+}
 
 // O token leva a versão de sessão do usuário: trocar a senha sobe a versão e os tokens antigos deixam de valer.
 export function criarToken(usuario) {

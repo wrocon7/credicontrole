@@ -11,7 +11,7 @@ import * as lembretes from "./lembretes.js";
 import { hojeBR } from "./calculo.js";
 import { proibido, invalido, faltamNoCliente } from "./regras.js";
 import { enviar, emailConfigurado } from "./email.js";
-import { hashSenha, confereSenha, hashFraco, HASH_FALSO, SENHA_MAX, criarToken, lerToken, lerCookies, limitador, cpfValido, DURACAO_SESSAO } from "./auth.js";
+import { hashSenha, confereSenha, hashFraco, HASH_FALSO, SENHA_MAX, criarToken, lerToken, lerCookies, limitador, cpfValido, DURACAO_SESSAO, assinaComprovante, confereComprovante } from "./auth.js";
 
 const raiz = path.dirname(fileURLToPath(import.meta.url));
 const PORTA = +process.env.PORT || 3300;
@@ -336,14 +336,34 @@ app.post("/api/comprovante/:id", exige(), express.raw({ type: Object.keys(TIPOS_
   audita(req, { acao: c.comprovante ? "trocou_comprovante" : "anexou_comprovante", colecao: "contratos", id: req.params.id, antes: c.comprovante ? { comprovante: c.comprovante } : null, depois: { comprovante: info } });
   res.json({ ok: true, comprovante: info });
 }));
+// Link para mandar ao cliente no WhatsApp: abre sem login, por 30 dias.
+const DIAS_LINK = 30;
+app.get("/api/comprovante/:id/link", exige(), assincrono(async (req, res) => {
+  const c = await contratoVisivel(req, req.params.id);
+  if (!c?.comprovante) return res.status(404).json({ erro: "Não encontrado." });
+  const dia = 86400e3, vence = (Math.floor(Date.now() / dia) + DIAS_LINK + 1) * dia; // o mesmo dia gera o mesmo link
+  res.json({ caminho: `/comprovante/${encodeURIComponent(req.params.id)}/${vence}/${assinaComprovante(req.params.id, String(vence), c.comprovante.em)}`, dias: DIAS_LINK });
+}));
+const aberturas = limitador(60, 15 * 60e3);
+app.get("/comprovante/:id/:vence/:assinatura", assincrono(async (req, res) => {
+  const { id, vence, assinatura } = req.params, nao = (st, t) => res.status(st).set("Cache-Control", "no-store").type("text/plain").send(t);
+  if (!aberturas(req.ipCliente)) return nao(429, "Muitas tentativas. Espere 15 minutos.");
+  const c = await db.ler("contratos", id);
+  if (!c?.comprovante || !confereComprovante(id, vence, c.comprovante.em, assinatura)) return nao(404, "Este link venceu ou não existe mais. Peça um novo a quem enviou.");
+  const f = await db.comprovantes.ler(id);
+  return f ? mandaComprovante(req, res, f) : nao(404, "Este link venceu ou não existe mais. Peça um novo a quem enviou.");
+}));
 app.get("/api/comprovante/:id", exige(), assincrono(async (req, res) => {
   const c = await contratoVisivel(req, req.params.id), f = c && await db.comprovantes.ler(req.params.id);
   if (!f) return res.status(404).json({ erro: "Não encontrado." });
+  mandaComprovante(req, res, f);
+}));
+function mandaComprovante(req, res, f) {
   const ext = { "image/jpeg": "jpg", "image/png": "png", "application/pdf": "pdf" }[f.tipo] || "bin";
   // o visualizador de PDF do navegador não abre com object-src 'none' (a política das páginas): o arquivo tem a sua
   if (f.tipo === "application/pdf") res.set("Content-Security-Policy", "default-src 'none'; object-src 'self'; frame-ancestors 'none'");
   res.set({ "Content-Type": f.tipo, "Cache-Control": "private, no-store", "Content-Disposition": `${req.query.baixar ? "attachment" : "inline"}; filename="comprovante-pix-${req.params.id}.${ext}"` }).send(Buffer.from(f.dados));
-}));
+}
 // Várias gravações que só fazem sentido juntas (pagamento no contrato + lançamento no caixa, por exemplo): entram
 // todas ou nenhuma. Cada uma passa pelas mesmas conferências de uma gravação sozinha.
 app.post("/api/lote", exige(), assincrono(async (req, res) => {

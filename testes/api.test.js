@@ -6,6 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { assinaComprovante, confereComprovante } from "../auth.js";
 
 const raiz = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PORTA = 3399, BASE = `http://127.0.0.1:${PORTA}`;
@@ -218,8 +219,20 @@ try {
   const vc = await fetch(BASE + "/api/comprovante/k5", { headers: { Cookie: opc } });
   confere("comprovante abre com o tipo certo", vc.status === 200 && vc.headers.get("content-type") === "application/pdf" && Buffer.from(await vc.arrayBuffer()).equals(PDF));
   confere("operador não troca um comprovante que já existe", (await sobe("k5", "image/jpeg", JPEG_BIN, opc)).status === 403);
+  const pega = u => fetch(BASE + u, { redirect: "manual" }), lk = (await chama("GET", "/api/comprovante/k5/link", null, opc)).json?.caminho;
+  const aberto = await pega(lk);
+  confere("link do comprovante abre sem login", aberto.status === 200 && aberto.headers.get("cache-control").includes("no-store") && Buffer.from(await aberto.arrayBuffer()).equals(PDF));
+  confere("gerar o link exige login", (await chama("GET", "/api/comprovante/k5/link")).status === 401);
+  const [, , idL, venceL, assL] = lk.split("/");
+  confere("link com assinatura errada é recusado", (await pega(`/comprovante/${idL}/${venceL}/${assL.slice(0, -1)}${assL.endsWith("A") ? "B" : "A"}`)).status === 404 && (await pega(`/comprovante/${idL}/${venceL}/x`)).status === 404);
+  confere("link com a validade mudada é recusado", (await pega(`/comprovante/${idL}/${+venceL + 1}/${assL}`)).status === 404);
+  confere("link não serve para outro contrato", (await pega(`/comprovante/k6/${venceL}/${assL}`)).status === 404);
+  const futuro = String(Date.now() + 1e6);
+  confere("link vencido é recusado", confereComprovante("k5", futuro, "x", assinaComprovante("k5", futuro, "x")) && !confereComprovante("k5", "1000", "x", assinaComprovante("k5", "1000", "x")));
   confere("operador não mexe no comprovante pela ficha do contrato", (await chama("PATCH", k5, { comprovante: null }, opc)).status === 403);
+  confere("link continua valendo antes da troca", (await pega(lk)).status === 200);
   confere("administrador troca o comprovante", (await sobe("k5", "image/jpeg", JPEG_BIN, adm)).status === 200 && (await docs()).find(d => d.id === "k5").dados.comprovante?.tipo === "image/jpeg");
+  confere("trocar o comprovante derruba o link antigo", (await pega(lk)).status === 404);
   // pagamento a menor: o que faltou vai para a próxima parcela, com motivo e juros
   const q1 = { n: 1, venc: "2026-02-10", valor: 200, pagamentos: [] }, q2 = { n: 2, venc: "2026-03-10", valor: 200, pagamentos: [] };
   const k4 = "/api/doc/contratos/k4";
@@ -284,6 +297,7 @@ try {
   confere("operador não altera cliente nem contrato de outra rota", (await chama("PATCH", "/api/doc/clientes/cy", { telefone: "x" }, opc)).status === 403
     && (await chama("PATCH", "/api/doc/contratos/ky", { obs: "x" }, opc)).status === 403 && (await chama("PUT", "/api/doc/contratos/kz", { ...semMov, clienteId: "cy" }, opc)).status === 403);
   await sobe("ky", "application/pdf", PDF, adm);
+  confere("operador não gera link de contrato de outra rota", (await chama("GET", "/api/comprovante/ky/link", null, opc)).status === 404);
   confere("operador não abre comprovante de contrato de outra rota", (await fetch(BASE + "/api/comprovante/ky", { headers: { Cookie: opc } })).status === 404 && (await sobe("ky", "application/pdf", PDF, opc)).status === 404);
   confere("operador não muda a rota de um cliente", (await chama("PATCH", "/api/doc/clientes/cx", { rota: "Rota 2" }, opc)).status === 403);
   await chama("PUT", "/api/doc/clientes/cn", { ...ficha(), nome: "NOVO DO OPERADOR", status: "ativo", rota: "Rota 2" }, opc);
