@@ -289,6 +289,8 @@ O script cria o usuário `volume@teste.local` e grava a senha em `login-volume.t
   aquele recebimento ou mensagem. O operador escolhe o valor, mas só acrescenta, em parcela vencida; só o administrador tira.
   Saldo devedor não tem. O pagamento e a transação guardam `multa` (parte dos juros que é multa/atraso), usada no fechamento;
   recebimentos anteriores não têm esse campo e contam como 0.
+- **Janelas (dez/2026):** `openModal` não põe o foco em data, lista nem arquivo (no iPhone, a data focada abre o calendário
+  grande sozinha). Confirmar Pix fecha tudo e volta para Contratos > Aguardando Pix.
 - **Datas gravadas em UTC** (`criadoEm`, `fotoEm`, `comprovante.em`): mostre com `diaDe`/`horaDe` (horário de Brasília),
   nunca com `slice(0,10)`, que adianta um dia depois das 21h.
 - **Capital pela tabela do contrato (nov/2026):** o capital previsto de cada parcela segue a tabela Price (amortização

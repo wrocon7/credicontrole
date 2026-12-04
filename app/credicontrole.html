@@ -432,7 +432,9 @@ function toast(m){clearTimeout(toastT);const el=document.createElement("div");el
 // No celular as tabelas viram cartões: cada célula ganha o nome da coluna para mostrar ao lado do valor.
 function rotular(el){el.querySelectorAll("table").forEach(t=>{const hs=[...t.querySelectorAll("thead th")].map(th=>th.textContent.trim());t.querySelectorAll("tbody tr").forEach(tr=>[...tr.children].forEach((td,i)=>{if(hs[i])td.dataset.l=hs[i]}))})}
 function openDrawer(html){$("#layer").innerHTML=`<div class="scrim" data-close="1"><div class="drawer" role="dialog" aria-modal="true">${html}</div></div>`;rotular($("#layer"))}
-function openModal(html){const l=document.createElement("div");l.className="scrim center";l.dataset.close="1";l.innerHTML=`<div class="modal" role="dialog" aria-modal="true">${html}</div>`;$("#layer").appendChild(l);const f=l.querySelector("input,select,textarea");f&&f.focus()}
+function openModal(html){const l=document.createElement("div");l.className="scrim center";l.dataset.close="1";l.innerHTML=`<div class="modal" role="dialog" aria-modal="true">${html}</div>`;$("#layer").appendChild(l);
+  // foco no primeiro campo de digitar; data, lista e arquivo ficam de fora (no iPhone, focar a data abre o calendário grande)
+  const f=l.querySelector("input:not([type=date]):not([type=month]):not([type=time]):not([type=file]):not([type=checkbox]):not([type=radio]):not([type=hidden]),textarea");f&&f.focus({preventScroll:true})}
 function closeTop(){const ls=$("#layer").querySelectorAll(".scrim");ls.length&&ls[ls.length-1].remove()}
 function confirmar(msg,ok,label="Confirmar"){openModal(`<h3>${esc(msg)}</h3><div class="row end"><button data-act="close">Voltar</button><button class="pri danger" id="cOk">${esc(label)}</button></div>`);$("#cOk").onclick=async()=>{closeTop();await ok()}}
 document.addEventListener("keydown",e=>{if(e.key==="Escape")closeTop()});
@@ -1017,7 +1019,9 @@ function formConfirmarPix(cid){
     if(!c2||!c2.pendente){closeTop();toast("Este contrato já foi confirmado.");return}
     try{await gravaJuntos([{op:"mesclar",col:"contratos",id:cid,dados:{pendente:false,dataContrato:d.data,confirmadoEm:new Date().toISOString(),confirmadoPor:eu().nome||""}},
         {op:"gravar",col:"transacoes",id:uid("tx"),dados:{tipo:"saida",valor:c2.valor,data:d.data,categoria:"Empréstimo concedido",descricao:"Empréstimo para "+cli(c2.clienteId).nome,forma:d.forma,contratoId:cid,clienteId:c2.clienteId,rota:rotaCli(c2.clienteId),criadoEm:new Date().toISOString()}}]);
-      closeTop();toast("Pix confirmado: contrato ativo");if(arq)await subirComp(cid,arq);setTimeout(()=>verContrato(cid),300)}catch(_){}};
+      closeTop();toast("Pix confirmado: contrato ativo");if(arq)await subirComp(cid,arq);
+      // volta para a lista dos que ainda aguardam o Pix
+      ui.conSt="pendente";if(location.hash==="#contratos")route();else location.hash="contratos"}catch(_){}};
 }
 // Manda o comprovante ao servidor. Foto grande (câmera) é reduzida para JPEG antes; PDF vai como está (até 3 MB).
 async function subirComp(cid,arq){
