@@ -41,7 +41,7 @@ main{min-width:0;padding-block:20px 60px;padding-left:max(16px,env(safe-area-ins
 .wrap{max-width:1240px;margin:0 auto}
 button,.btn{font:inherit;font-weight:600;border:1px solid var(--line);background:var(--surface);color:var(--fg);padding:8px 14px;border-radius:8px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
 button:hover,.btn:hover{border-color:var(--accent)}
-button.pri{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
+button.pri,.btn.pri{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
 button.danger{color:var(--bad);border-color:var(--bad-soft)}
 button.sm,.btn.sm{padding:4px 10px;font-size:13px}
 button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -97,6 +97,11 @@ label.f{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:60
 .dl{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px 18px}
 .dl div span{display:block;font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);font-weight:600}
 .dl div b{font-weight:600;font-variant-numeric:tabular-nums}
+/* valor emprestado em destaque, como uma faixa verde-clara de planilha */
+td.dest{background:var(--accent-soft)}td.dest b{font-size:15px}
+.dl .dest{grid-column:1/-1;background:var(--accent-soft);border-radius:8px;padding:8px 12px;display:flex;justify-content:space-between;align-items:center;gap:10px}
+.dl .dest span{color:var(--accent)}.dl .dest b{font-size:18px}
+.acoes{display:flex;flex-wrap:wrap;gap:8px}.acoes>*{flex:1 1 180px;justify-content:center;text-align:center;white-space:normal}
 .calc{background:var(--surface-2);border-radius:8px;padding:12px 14px;display:grid;gap:4px;font-variant-numeric:tabular-nums}
 .calc div{display:flex;justify-content:space-between;gap:10px}
 .calc .t{font-weight:700;border-top:1px solid var(--line);padding-top:6px;margin-top:4px}
@@ -125,6 +130,8 @@ label.f{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:60
   .tbl td:first-child{font-size:15px;text-align:left}
   .tbl td:first-child::before{display:none}
   .tbl td:not([data-l]){justify-content:flex-end}
+  .tbl td.dest{margin:4px -14px;padding:7px 14px;width:calc(100% + 28px)}
+  .tbl td.dest::before{color:var(--accent)}
   .tbl td .row{justify-content:flex-end}
   .drawer{padding-left:16px;padding-right:max(16px,env(safe-area-inset-right,0px))}
   .drawer .kpis{grid-template-columns:minmax(0,1fr)!important}
@@ -386,12 +393,16 @@ const corte=()=>Math.max(1,parseInt(cfg("corteDias"))||1);
 const emInad=x=>!!x.c.inad||x.e.atraso>=corte();
 const bannerInad=c=>c.inad&&!["quitado","cancelado"].includes(statusC(c))?`<div class="banner" style="background:var(--bad-soft);color:var(--bad);margin:0">Marcado como inadimplente em ${fdate(c.inad.em)}: ${esc(c.inad.motivo)}</div>`:"";
 // Comprovante do Pix: anexar (foto ou PDF), ver e mandar ao cliente pelo WhatsApp; trocar, só o administrador
-const blocoComp=c=>{const k=c.comprovante,ch=cli(c.clienteId).chavePix;
-  return `<div class="panel"><div class="body" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between"><div><b>Comprovante do Pix</b><div class="muted" style="font-size:12.5px">${k?`${k.tipo==="application/pdf"?"PDF anexado":"Imagem anexada"} em ${diaDe(k.em)} às ${horaDe(k.em)}${k.por?" por "+esc(k.por):""}`:"Nenhum anexado ainda."}${ch?` · chave Pix do cliente: <b style="overflow-wrap:anywhere">${esc(ch)}</b>`:""}</div></div>
-  <div class="row">${ch?`<button class="sm" data-act="copiarPix" data-id="${c.clienteId}">Copiar chave</button>`:""}${k?`<a class="btn sm" href="/api/comprovante/${encodeURIComponent(c.id)}" target="_blank" rel="noopener">Ver</a><button class="sm pri" data-act="enviarComp" data-id="${c.id}">Enviar ao cliente</button>${souAdmin()?`<button class="sm" data-act="anexarComp" data-id="${c.id}">Trocar</button>`:""}`:`<button class="sm" data-act="anexarComp" data-id="${c.id}">Anexar comprovante</button>`}</div></div></div>`};
-const blocoResumo=c=>c.cancelado?"":`<div class="panel"><div class="body" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between"><div><b>Resumo para o cliente</b><div class="muted" style="font-size:12.5px">Valor, parcelas e datas numa mensagem pronta, para o cliente confirmar.</div></div>
-  <div class="row"><button class="sm pri" data-act="resumo" data-id="${c.id}">Enviar resumo</button></div></div></div>`;
-const bannerPend=c=>c.pendente&&!c.cancelado?`<div class="banner" style="margin:0">Aguardando a confirmação do Pix${c.lancadoPor?" · lançado por "+esc(c.lancadoPor):""}. O contrato só passa a valer depois que o administrador confirmar. ${souAdmin()?`<button class="sm pri" data-act="confirmarPix" data-id="${c.id}">Confirmar Pix</button>`:""}</div>`:"";
+// Ações da ficha num bloco só, em botões, sem texto explicativo. Confirmar Pix só para o administrador.
+const blocoAcoes=c=>{const k=c.comprovante,ch=cli(c.clienteId).chavePix,adm=souAdmin(),pend=c.pendente&&!c.cancelado;
+  const bt=[pend&&adm?`<button class="pri" data-act="confirmarPix" data-id="${c.id}">Confirmar Pix</button>`:"",
+    ch?`<button class="pri" data-act="copiarPix" data-id="${c.clienteId}">Copiar chave Pix</button>`:"",
+    k?`<a class="btn pri" href="/api/comprovante/${encodeURIComponent(c.id)}" target="_blank" rel="noopener">Ver comprovante</a><button class="pri" data-act="enviarComp" data-id="${c.id}">Enviar comprovante ao cliente</button>`
+      :`<button class="pri" data-act="anexarComp" data-id="${c.id}">Anexar comprovante</button>`,
+    c.cancelado?"":`<button class="pri" data-act="resumo" data-id="${c.id}">Enviar resumo do contrato</button>`].join("");
+  const nota=[pend&&!adm?"Aguardando o administrador confirmar o Pix.":"",k?`Comprovante anexado em ${diaDe(k.em)} às ${horaDe(k.em)}${k.por?" por "+esc(k.por):""}${adm?` <button type="button" class="sm" data-act="anexarComp" data-id="${c.id}" style="margin-left:6px">Trocar comprovante</button>`:""}`:""].filter(Boolean).join(" · ");
+  return `<div class="panel"><div class="body"><div class="acoes">${bt}</div>${nota?`<div class="muted" style="font-size:12.5px;margin-top:8px">${nota}</div>`:""}</div></div>`};
+const linhaDl=([k,v])=>`<div${k==="Valor emprestado"?' class="dest"':""}><span>${k}</span><b>${v}</b></div>`;
 const btnInad=c=>c.inad?`<button data-act="desmarcarInad" data-id="${c.id}">Tirar da inadimplência</button>`:`<button data-act="marcarInad" data-id="${c.id}">Marcar inadimplente</button>`;
 const saldoContrato=c=>isSaldo(c)?extrato(c).saldoHoje:r2((c.parcelas||[]).filter(p=>!quitadaP(p)).reduce((a,p)=>a+r2(p.valor-pagoP(p)),0));
 
@@ -579,7 +590,12 @@ function proxVencs(){const m={};for(const x of abertas())if(!m[x.c.id]||x.p.venc
 function grupoC(c,px,t){const s=statusC(c);if(["cancelado","quitado","pendente"].includes(s))return s;
   const x=px[c.id];if(!x)return "adiante";const v=x.p.venc;
   return v<t?"atrasado":v===t?"hoje":v<=addDays(t,7)?"semana":v.slice(0,7)===t.slice(0,7)?"mes":"adiante"}
-function conRows(list,agrupar){
+function conRows(list,agrupar,porRota){
+  if(porRota&&list.length){const ord=[...rotas(),""],pos=r=>{const i=ord.indexOf(r);return i<0?ord.length-1:i},cnt={};
+    for(const c of list)cnt[rotaDoc(c)]=(cnt[rotaDoc(c)]||0)+1;
+    const l=[...list].sort((a,b)=>pos(rotaDoc(a))-pos(rotaDoc(b))||rotaDoc(a).localeCompare(rotaDoc(b))||(b.dataContrato||"").localeCompare(a.dataContrato||""));
+    let ult=null;const html=conRows(l,false).replace(/<tr class="click" data-act="verContrato" data-id="([^"]+)">/g,(m,id)=>{const r=rotaDoc(S.contratos.find(x=>x.id===id)||{});if(r===ult)return m;ult=r;return `<tr class="grp"><td colspan="11"><b>${esc(r||"Sem rota")} (${cnt[r]})</b></td></tr>`+m});
+    return html}
   if(!list.length)return `<div class="empty"><b>Nenhum contrato aqui</b>Use “Novo contrato” para registrar um empréstimo.</div>`;
   const t=today(),px=proxVencs(),g=c=>grupoC(c,px,t),cont={};
   if(agrupar){for(const c of list){const k=g(c);cont[k]=(cont[k]||0)+1}
@@ -589,7 +605,7 @@ function conRows(list,agrupar){
   let ult=null;
   const linha=c=>{const ps=c.parcelas||[],pj=pagoEJuros(c),x=px[c.id],k=agrupar?g(c):null;
     const grupo=agrupar&&k!==ult?(ult=k,cab(k)):"";
-    return grupo+`<tr class="click" data-act="verContrato" data-id="${c.id}"><td><b>${esc(cli(c.clienteId).nome)}</b>${ex(c)}</td><td>${x?`${fdate(x.p.venc)}<div class="muted">${money(x.e.devido)}${x.e.atraso?` · <span style="color:var(--bad)">${x.e.atraso} dias</span>`:""}</div>`:'<span class="muted">—</span>'}</td><td>${fdate(c.dataContrato)}</td><td>${MOD[c.modalidade]||""}<div class="muted">${isSaldo(c)?"vence "+fdate(c.vencimento):PER[c.periodicidade]}</div></td><td class="num">${money(c.valor)}</td><td class="num">${(+c.taxa).toLocaleString("pt-BR")}%${isSaldo(c)?" a.m.":""}</td><td class="num">${isSaldo(c)?(c.movimentos||[]).length+" pgto":ps.filter(quitadaP).length+"/"+ps.length}</td><td class="num">${money(pj.pago)}</td><td class="num">${money(pj.juros)}</td><td class="num"><b>${money(saldoContrato(c))}</b></td><td>${pillC(c)}${c.inad&&!["quitado","cancelado"].includes(statusC(c))?' <span class="pill bad">Inadimplente</span>':""}</td></tr>`};
+    return grupo+`<tr class="click" data-act="verContrato" data-id="${c.id}"><td><b>${esc(cli(c.clienteId).nome)}</b>${ex(c)}</td><td>${x?`${fdate(x.p.venc)}<div class="muted">${money(x.e.devido)}${x.e.atraso?` · <span style="color:var(--bad)">${x.e.atraso} dias</span>`:""}</div>`:'<span class="muted">—</span>'}</td><td>${fdate(c.dataContrato)}</td><td>${MOD[c.modalidade]||""}<div class="muted">${isSaldo(c)?"vence "+fdate(c.vencimento):PER[c.periodicidade]}</div></td><td class="num dest"><b>${money(c.valor)}</b></td><td class="num">${(+c.taxa).toLocaleString("pt-BR")}%${isSaldo(c)?" a.m.":""}</td><td class="num">${isSaldo(c)?(c.movimentos||[]).length+" pgto":ps.filter(quitadaP).length+"/"+ps.length}</td><td class="num">${money(pj.pago)}</td><td class="num">${money(pj.juros)}</td><td class="num"><b>${money(saldoContrato(c))}</b></td><td>${pillC(c)}${c.inad&&!["quitado","cancelado"].includes(statusC(c))?' <span class="pill bad">Inadimplente</span>':""}</td></tr>`};
   const {vis,resto}=corta(agrupar?list.filter(c=>!FECHA_G.includes(g(c))):list,"conMax");
   const fim=agrupar?FECHA_G.filter(k=>cont[k]).map(k=>fechado(k)?cab(k):list.filter(c=>g(c)===k).map(linha).join("")).join(""):"";
   return `<div class="tbl"><table><thead><tr><th>Cliente</th><th>Próx. vencimento</th><th>Início</th><th>Modalidade</th><th class="num">Emprestado</th><th class="num">Taxa</th><th class="num">Pagas</th><th class="num">Pago</th><th class="num">Juros</th><th class="num">Saldo hoje</th><th>Situação</th></tr></thead><tbody>${vis.map(linha).join("")}${fim}</tbody></table></div>${resto}`;
@@ -605,7 +621,7 @@ VIEWS.contratos=()=>{
   const nPend=daR.filter(c=>statusC(c)==="pendente").length;
   const abasN=adm?Object.fromEntries(Object.entries(abas).filter(([k])=>k==="todas"||k!=="sem rota"||S.contratos.some(c=>daRota(c,k))).map(([k,n])=>[k,`${n} (${S.contratos.filter(c=>daRota(c,k)).length})`])):null;
   return `<div class="toolbar"><input type="search" id="conQ" placeholder="Buscar por cliente" value="${esc(ui.conQ)}" aria-label="Buscar contratos"><div class="tabs">${tabs("conSt",{todos:"Geral ("+daR.length+")",pendente:"Aguardando Pix"+(nPend?` (${nPend})`:"")})}</div></div>
-  ${adm&&rotas().length?`<div class="toolbar"><div class="tabs">${tabs("conRota",abasN)}</div></div>`:""}<section class="panel">${conRows(l,ui.conSt==="todos")}</section>`;
+  ${adm&&rotas().length?`<div class="toolbar"><div class="tabs">${tabs("conRota",abasN)}</div></div>`:""}<section class="panel">${conRows(l,ui.conSt==="todos",ui.conSt==="pendente")}</section>`;
 };
 VIEWS.inadimplentes=()=>{
   const at=abertas().filter(emInad),by={},cd=corte(),hoje=x=>isSaldo(x.c)?x.p.valor:x.e.devido; // saldo: o de hoje, não o projetado até o vencimento
@@ -855,10 +871,10 @@ function verContratoSaldo(c){
   const ren=c.renegociacoes||[],tx=(+c.taxa).toLocaleString("pt-BR",{maximumFractionDigits:4});
   const linhas=x.linhas.map((l,k)=>`<tr><td>${k+1}</td><td>${fdate(l.data)}<div class="muted">${l.tipo==="emprestimo"?"Empréstimo":"Pagamento"+(l.mov.forma?" · "+esc(l.mov.forma):"")}</div></td><td class="num">${l.dias}</td><td class="num">${l.tipo==="emprestimo"?"—":money(l.juros)}</td><td class="num" style="color:var(${l.tipo==="emprestimo"?"--fg":"--ok"})">${money(l.valor)}${l.mov?`<div class="muted" style="font-size:12px;line-height:1.3">juros ${money(l.pj)}<br>capital ${money(l.cap)}${l.perd?`<br>desconto ${money(l.perd)}`:""}</div>`:""}</td><td class="num">${money(Math.max(0,l.saldo))}</td><td>${l.mov&&k===x.linhas.length-1?`<button class="sm" data-act="estornarSaldo" data-id="${c.id}">Estornar</button>`:""}</td></tr>`).join("");
   const hoje=aberto?`<tr><td></td><td><i>Hoje, ${fdate(t)}</i><div class="muted">previsão, nada lançado</div></td><td class="num">${x.diasHoje}</td><td class="num">${money(x.jurosHoje)}</td><td class="num">—</td><td class="num"><b>${money(x.saldoHoje)}</b></td><td></td></tr>`:"";
-  openDrawer(`<div class="hd"><div><h2>Contrato de ${esc(cl.nome)}${ex(c)}</h2><div class="row" style="margin-top:4px">${pillC(c)}<span class="muted">${MOD.saldo} · ${tx}% ao mês</span></div></div><button data-act="close">Fechar</button></div>
-  ${aberto&&atraso?`<div class="banner" style="background:var(--bad-soft);color:var(--bad);margin:0">Vencido há ${atraso} dia${atraso>1?"s":""} (venceu em ${fdate(c.vencimento)})${ren.length?` · renegociado ${ren.length}×`:""}</div>`:""}${bannerPend(c)}${bannerInad(c)}${blocoComp(c)}${blocoResumo(c)}
+  openDrawer(`<div class="hd"><div><h2>${esc(cl.nome)}${ex(c)}</h2><div class="row" style="margin-top:4px">${pillC(c)}</div></div><button data-act="close">Fechar</button></div>
+  ${aberto&&atraso?`<div class="banner" style="background:var(--bad-soft);color:var(--bad);margin:0">Vencido há ${atraso} dia${atraso>1?"s":""} (venceu em ${fdate(c.vencimento)})${ren.length?` · renegociado ${ren.length}×`:""}</div>`:""}${bannerInad(c)}${blocoAcoes(c)}
   <div class="kpis" style="grid-template-columns:repeat(2,minmax(0,1fr));margin:0">${kpi("Saldo devedor hoje",money(x.saldoHoje),x.quitado?"contrato quitado":"inclui "+money(x.jurosHoje)+" de juros",aberto&&atraso?"bad":"")}${kpi("Só os juros até hoje",money(x.jurosHoje),x.diasHoje+" dias desde "+fdate(x.ultima))}</div>
-  <div class="panel"><div class="body dl">${[["Valor emprestado",money(c.valor)],["Taxa",`${tx}% ao mês · ${(x.taxaDia*100).toLocaleString("pt-BR",{maximumFractionDigits:3})}% ao dia`],["Data do contrato",fdate(c.dataContrato)],["Vencimento",fdate(c.vencimento)+(ren.length?` (reneg. ${ren.length}×)`:"")],["Total pago",money(x.pago)],["Juros pagos",money(x.jurosPagos)],["Capital pago",money(x.capitalPago)],...(x.perdoado?[["Desconto nos juros",money(x.perdoado)]]:[]),["Dias desde a última transação",days(x.ultima,t)]].map(([k,v])=>`<div><span>${k}</span><b>${v}</b></div>`).join("")}${c.obs?`<div style="grid-column:1/-1"><span>Observações</span>${esc(c.obs)}</div>`:""}</div></div>
+  <div class="panel"><div class="body dl">${[["Valor emprestado",money(c.valor)],["Modalidade",MOD.saldo],["Taxa",`${tx}% ao mês · ${(x.taxaDia*100).toLocaleString("pt-BR",{maximumFractionDigits:3})}% ao dia`],["Data do contrato",fdate(c.dataContrato)],["Vencimento",fdate(c.vencimento)+(ren.length?` (reneg. ${ren.length}×)`:"")],["Total pago",money(x.pago)],["Juros pagos",money(x.jurosPagos)],["Capital pago",money(x.capitalPago)],...(x.perdoado?[["Desconto nos juros",money(x.perdoado)]]:[]),["Dias desde a última transação",days(x.ultima,t)],...(c.lancadoPor?[["Lançado por",esc(c.lancadoPor)]]:[])].map(linhaDl).join("")}${c.obs?`<div style="grid-column:1/-1"><span>Observações</span>${esc(c.obs)}</div>`:""}</div></div>
   <section class="panel"><header><h2>Cronograma de transações</h2><span class="muted">juros = saldo × ${tx}% ÷ 30 × dias</span></header><div class="tbl"><table><thead><tr><th>#</th><th>Data</th><th class="num">Dias</th><th class="num">Juros do período</th><th class="num">Valor</th><th class="num">Saldo devedor</th><th></th></tr></thead><tbody>${linhas}${hoje}</tbody></table></div></section>
   ${ren.length?`<section class="panel"><header><h2>Renegociações de vencimento</h2></header><div class="tbl"><table><thead><tr><th>Em</th><th>De</th><th>Para</th><th>Motivo</th></tr></thead><tbody>${ren.map(r=>`<tr><td>${fdate(r.data)}</td><td>${fdate(r.de)}</td><td>${fdate(r.para)}</td><td>${esc(r.motivo||"—")}</td></tr>`).join("")}</tbody></table></div></section>`:""}
   <div class="row">${aberto?`<button class="pri" data-act="pagar" data-id="${c.id}">Registrar pagamento</button><button data-act="renegociar" data-id="${c.id}">Renegociar vencimento</button><button data-act="cobrar" data-id="${c.id}">Mensagem</button>${btnInad(c)}<button data-act="cancelarC" data-id="${c.id}">Cancelar contrato</button>`:""}<button class="danger" data-act="delContrato" data-id="${c.id}">Excluir contrato</button><button data-act="verCliente" data-id="${c.clienteId}">Ver cliente</button></div>`);
@@ -868,8 +884,8 @@ function verContrato(id){
   if(isSaldo(c))return verContratoSaldo(c);
   const cl=cli(c.clienteId),ps=c.parcelas||[];
   const totalC=r2(ps.reduce((a,p)=>a+p.valor,0)),pago=r2(ps.reduce((a,p)=>a+pagoP(p),0)),rp=resumoPags(c);
-  openDrawer(`<div class="hd"><div><h2>Contrato de ${esc(cl.nome)}${ex(c)}</h2><div class="row" style="margin-top:4px">${pillC(c)}<span class="muted">${MOD[c.modalidade]} · ${PER[c.periodicidade]}</span></div></div><button data-act="close">Fechar</button></div>
-  ${bannerPend(c)}${bannerInad(c)}${blocoComp(c)}${blocoResumo(c)}<div class="panel"><div class="body dl">${[["Valor emprestado",money(c.valor)],["Taxa",(+c.taxa).toLocaleString("pt-BR")+"% ao período"],["Total do contrato",money(totalC)],["Lucro previsto",money(totalC-c.valor)],["Já recebido",money(pago)],["Capital recebido",money(rp.capital)],["Juros recebidos",money(rp.juros)],["Capital em aberto",money(rp.capAberto)],["Saldo em aberto",money(saldoContrato(c))],["Data do contrato",fdate(c.dataContrato)],["Multa / mora",`${esc(c.multa)}% + ${esc(c.mora)}%/dia`]].map(([k,v])=>`<div><span>${k}</span><b>${v}</b></div>`).join("")}${c.obs?`<div style="grid-column:1/-1"><span>Observações</span>${esc(c.obs)}</div>`:""}</div></div>
+  openDrawer(`<div class="hd"><div><h2>${esc(cl.nome)}${ex(c)}</h2><div class="row" style="margin-top:4px">${pillC(c)}</div></div><button data-act="close">Fechar</button></div>
+  ${bannerInad(c)}${blocoAcoes(c)}<div class="panel"><div class="body dl">${[["Valor emprestado",money(c.valor)],["Modalidade",`${MOD[c.modalidade]} · ${PER[c.periodicidade]}`],["Taxa",(+c.taxa).toLocaleString("pt-BR")+"% ao período"],["Total do contrato",money(totalC)],["Lucro previsto",money(totalC-c.valor)],["Já recebido",money(pago)],["Capital recebido",money(rp.capital)],["Juros recebidos",money(rp.juros)],["Capital em aberto",money(rp.capAberto)],["Saldo em aberto",money(saldoContrato(c))],["Data do contrato",fdate(c.dataContrato)],["Multa / mora",`${esc(c.multa)}% + ${esc(c.mora)}%/dia`],...(c.lancadoPor?[["Lançado por",esc(c.lancadoPor)]]:[])].map(linhaDl).join("")}${c.obs?`<div style="grid-column:1/-1"><span>Observações</span>${esc(c.obs)}</div>`:""}</div></div>
   <section class="panel"><header><h2>Parcelas</h2><span class="muted" style="font-size:12.5px">Em cinza, a previsão: capital pela tabela do contrato e juros no resto da parcela. Depois do pagamento, aparece o que foi lançado.</span></header><div class="tbl"><table><thead><tr><th>#</th><th>Vencimento</th><th class="num">Valor</th><th class="num">Capital</th><th class="num">Juros</th><th class="num">Pago</th><th>Situação</th><th></th></tr></thead><tbody>${ps.map(p=>{const e=encargos(p,c);const st=quitadaP(p)?((p.pagamentos||[]).some(g=>g.repasse)?`<span class="pill warn">Paga a menor</span><div class="muted" style="font-size:12px;margin-top:2px">${fdate((p.pagamentos.at(-1)||{}).data)}</div>`:`<span class="pill ok">Paga ${fdate((p.pagamentos.at(-1)||{}).data)}</span>`):e.atraso?`<span class="pill bad">${e.atraso} dias</span>`:e.pago>0?'<span class="pill warn">Parcial</span>':'<span class="pill">Aberta</span>';
     const nota=t=>`<div class="muted" style="font-family:var(--f-body);font-size:12px;line-height:1.35;white-space:normal;min-width:150px;max-width:200px;margin-left:auto;margin-top:2px">${t}</div>`;
     const acr=(p.acrescimos||[]).map(a=>nota(`${a.valor?`+ ${money(a.valor)} da parcela ${a.de}`:""}${a.valor&&a.juros?" ":""}${a.juros?`+ ${money(a.juros)} de juros`:""}`)).join("");
@@ -1008,14 +1024,13 @@ function formContrato(cliId){
 }
 function formConfirmarPix(cid){
   const c=S.contratos.find(x=>x.id===cid);if(!c||!c.pendente)return;
-  openModal(`<h3>Confirmar Pix · ${esc(cli(c.clienteId).nome)}</h3><div class="muted">Confirme depois de enviar ${money(c.valor)} ao cliente. O contrato passa a valer na data do Pix, e a saída entra no caixa.</div>
-  ${cli(c.clienteId).chavePix?`<div class="calc"><div><span>Chave Pix do cliente</span><b>${esc(cli(c.clienteId).chavePix)}</b></div><div><span></span><button type="button" class="sm" data-act="copiarPix" data-id="${c.clienteId}">Copiar chave</button></div></div>`:`<div class="muted" style="font-size:12.5px">O cliente não tem chave Pix na ficha.</div>`}
+  openModal(`<h3>Confirmar Pix · ${esc(cli(c.clienteId).nome)}</h3>
   <form id="fPix" class="form"><label class="f">Data do Pix<input name="data" type="date" required value="${today()}"></label>
   <label class="f">Forma<select name="forma"><option>Pix</option><option>Dinheiro</option><option>Transferência</option></select></label>
-  ${c.comprovante?`<div class="calc full"><div><span>Comprovante já anexado em ${diaDe(c.comprovante.em)} às ${horaDe(c.comprovante.em)}</span><a class="btn sm" href="/api/comprovante/${encodeURIComponent(c.id)}" target="_blank" rel="noopener">Ver</a></div></div>`:""}
-  <label class="f full">${c.comprovante?"Trocar comprovante (opcional)":"Comprovante do Pix (foto ou PDF, opcional)"}<input name="comp" type="file" accept="image/*,application/pdf"></label>
+  ${c.comprovante?`<div class="calc full"><div><span>Comprovante já anexado em ${diaDe(c.comprovante.em)} às ${horaDe(c.comprovante.em)}</span><a class="btn sm" href="/api/comprovante/${encodeURIComponent(c.id)}" target="_blank" rel="noopener">Ver</a></div></div>`
+    :'<label class="f full">Comprovante do Pix (foto ou PDF, opcional)<input name="comp" type="file" accept="image/*,application/pdf"></label>'}
   <div class="row end full"><button type="button" data-act="close">Cancelar</button><button class="pri" type="submit">Confirmar e ativar</button></div></form>`);
-  $("#fPix").onsubmit=async e=>{e.preventDefault();const d=formData(e.target),arq=e.target.elements.comp.files[0],c2=S.contratos.find(x=>x.id===cid); // o contrato como está agora
+  $("#fPix").onsubmit=async e=>{e.preventDefault();const d=formData(e.target),arq=e.target.elements.comp?.files[0],c2=S.contratos.find(x=>x.id===cid); // o contrato como está agora
     if(!c2||!c2.pendente){closeTop();toast("Este contrato já foi confirmado.");return}
     try{await gravaJuntos([{op:"mesclar",col:"contratos",id:cid,dados:{pendente:false,dataContrato:d.data,confirmadoEm:new Date().toISOString(),confirmadoPor:eu().nome||""}},
         {op:"gravar",col:"transacoes",id:uid("tx"),dados:{tipo:"saida",valor:c2.valor,data:d.data,categoria:"Empréstimo concedido",descricao:"Empréstimo para "+cli(c2.clienteId).nome,forma:d.forma,contratoId:cid,clienteId:c2.clienteId,rota:rotaCli(c2.clienteId),criadoEm:new Date().toISOString()}}]);

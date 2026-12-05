@@ -291,6 +291,10 @@ O script cria o usuário `volume@teste.local` e grava a senha em `login-volume.t
   recebimentos anteriores não têm esse campo e contam como 0.
 - **Janelas (dez/2026):** `openModal` não põe o foco em data, lista nem arquivo (no iPhone, a data focada abre o calendário
   grande sozinha). Confirmar Pix fecha tudo e volta para Contratos > Aguardando Pix.
+- **Ficha do contrato (dez/2026):** título só com o nome; `blocoAcoes` junta Confirmar Pix (admin), Copiar chave Pix,
+  Anexar/Ver/Enviar comprovante e Enviar resumo, sem a faixa amarela; modalidade e "Lançado por" foram para o quadro de
+  valores, que abre com o valor emprestado em destaque (`.dest`, também na lista). A aba Aguardando Pix agrupa por rota na
+  ordem de Configurações. Confirmar Pix mostra só data, forma e comprovante.
 - **Datas gravadas em UTC** (`criadoEm`, `fotoEm`, `comprovante.em`): mostre com `diaDe`/`horaDe` (horário de Brasília),
   nunca com `slice(0,10)`, que adianta um dia depois das 21h.
 - **Capital pela tabela do contrato (nov/2026):** o capital previsto de cada parcela segue a tabela Price (amortização
