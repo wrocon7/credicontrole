@@ -267,8 +267,10 @@ async function aplica(q, u, { op, col, id, dados, base }, opc = {}) {
   if (problema) throw recusa(400, problema);
   if (col === "clientes" && !antes && novo) { const f = faltamNoCliente(novo); if (f.length) throw recusa(400, `Preencha: ${f.join(", ")}.`); }
   // o mesmo CPF não entra duas vezes: diz de quem é e em que rota está (fichas antigas sem mudança no CPF passam)
-  if (col === "clientes" && novo && (!antes || (novo.cpf || "") !== (antes.cpf || ""))) {
-    const ja = await db.clientePorCpf(String(novo.cpf || "").replace(/\D/g, ""), { q, exceto: id });
+  // aprovar um pré-cadastro também confere: o formulário público aceita CPF repetido (só avisa), para não revelar quem é cliente
+  const aprovando = col === "clientes" && antes?.status === "pre" && novo && novo.status !== "pre";
+  if (col === "clientes" && novo && (!antes || (novo.cpf || "") !== (antes.cpf || "") || aprovando)) {
+    const ja = await db.clientePorCpf(String(novo.cpf || "").replace(/\D/g, ""), { q, exceto: id, semPre: aprovando });
     if (ja) throw recusa(409, `Este CPF já está cadastrado: ${ja.nome} (${ja.rota || "sem rota"}${ja.status === "pre" ? ", pré-cadastro" : ""}).`);
   }
   // CPF trocado numa ficha que já existe também precisa ter os dígitos certos (fichas antigas sem mudança no CPF passam)

@@ -295,6 +295,9 @@ O script cria o usuário `volume@teste.local` e grava a senha em `login-volume.t
   Anexar/Ver/Enviar comprovante e Enviar resumo, sem a faixa amarela; modalidade e "Lançado por" foram para o quadro de
   valores, que abre com o valor emprestado em destaque (`.dest`, também na lista). A aba Aguardando Pix agrupa por rota na
   ordem de Configurações. Confirmar Pix mostra só data, forma e comprovante.
+- **CPF repetido no pré-cadastro (dez/2026):** o formulário público aceita (só avisa em `obs`), mas aprovar (status `pre` →
+  outro) confere o CPF contra os clientes já aprovados (`clientePorCpf(..., { semPre: true })`) e recusa com 409. A lista de
+  Pré-cadastro troca Aprovar por "Abrir cadastro existente".
 - **Datas gravadas em UTC** (`criadoEm`, `fotoEm`, `comprovante.em`): mostre com `diaDe`/`horaDe` (horário de Brasília),
   nunca com `slice(0,10)`, que adianta um dia depois das 21h.
 - **Capital pela tabela do contrato (nov/2026):** o capital previsto de cada parcela segue a tabela Price (amortização

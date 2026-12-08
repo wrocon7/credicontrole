@@ -121,6 +121,11 @@ try {
   const sem2 = await chama("POST", "/api/publico/precadastro", { ...pre, ref2Nome: "", renda: "", tempoRegistro: "" });
   confere("sem 2º contato, renda e tempo de carteira não passa", sem2.status === 400 && ["nome do 2º contato", "renda mensal", "tempo de carteira"].every(c => sem2.json?.faltam?.includes(c)), JSON.stringify(sem2.json));
   confere("CPF repetido fica com aviso", pres.some(d => /^Atenção/.test(d.dados.obs)));
+  const [pA, pB] = pres.map(d => d.id);
+  confere("aprovar pré-cadastro com CPF repetido só em outro pré-cadastro passa", (await chama("PATCH", "/api/doc/clientes/" + pA, { status: "ativo" }, adm)).status === 200);
+  const dup = await chama("PATCH", "/api/doc/clientes/" + pB, { status: "ativo" }, adm);
+  confere("aprovar pré-cadastro com CPF de cliente já aprovado é recusado", dup.status === 409 && /já está cadastrado/.test(dup.json?.erro), JSON.stringify(dup.json));
+  await chama("DELETE", "/api/doc/clientes/" + pA, null, adm);
   for (let i = 0; i < 3; i++) await chama("POST", "/api/publico/precadastro", pre);
   confere("limite de 5 envios por hora por aparelho", (await chama("POST", "/api/publico/precadastro", pre)).status === 429);
 
