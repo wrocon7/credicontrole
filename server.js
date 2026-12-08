@@ -8,6 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as db from "./db.js";
 import * as lembretes from "./lembretes.js";
+import * as gw from "./whatsgw.js";
 import { hojeBR } from "./calculo.js";
 import { proibido, invalido, faltamNoCliente } from "./regras.js";
 import { enviar, emailConfigurado } from "./email.js";
@@ -487,6 +488,45 @@ app.post("/api/tarefas/lembretes", assincrono(async (req, res) => {
   const r = await lembretes.executar();
   db.auditar({ acao: "lembretes_automaticos", depois: r, ip: req.ipCliente }).catch(() => {});
   res.json(r);
+}));
+
+/* ---------- WhatsApp das rotas (WhatsGW) ---------- */
+// A tela pergunta se dá para mandar pelo sistema; o número de cada rota fica em Configurações (config/geral).
+app.get("/api/whats", exige(), (req, res) => res.json({ ativo: gw.ativo() }));
+// Situação de cada número cadastrado (só administrador)
+app.get("/api/whats/estado", exige("admin"), assincrono(async (req, res) => {
+  if (!gw.ativo()) return res.json({ ativo: false, numeros: [] });
+  const g = (await db.ler("config", "geral")) || {}, lista = new Map();
+  for (const [rota, t] of Object.entries(g.zapRotas || {})) { const n = gw.numero(t); if (n) lista.set(n, [...(lista.get(n) || []), rota]); }
+  const p = gw.numero(g.zapPadrao); if (p) lista.set(p, [...(lista.get(p) || []), "(padrão)"]);
+  res.json({ ativo: true, numeros: await Promise.all([...lista].map(async ([numero, rotas]) => ({ numero, rotas, ...(await gw.estado(numero)) }))) });
+}));
+// Manda pelo WhatsApp da rota do cliente: o texto e, se pedir, o comprovante do Pix como arquivo.
+const enviosWhats = limitador(80, 3600e3);
+app.post("/api/whats/enviar", exige(), assincrono(async (req, res) => {
+  if (!gw.ativo()) return res.status(503).json({ erro: "O envio pelo WhatsApp da rota não está configurado no servidor." });
+  if (!enviosWhats(String(req.u.id))) return res.status(429).json({ erro: "Muitos envios em pouco tempo. Espere um pouco." });
+  const { contratoId, texto, comprovante } = req.body || {};
+  const c = await contratoVisivel(req, String(contratoId || ""));
+  if (!c) return res.status(404).json({ erro: "Contrato não encontrado." });
+  const t = String(texto || "").trim();
+  if (!t && !comprovante) return res.status(400).json({ erro: "Mensagem vazia." });
+  if (t.length > 4000) return res.status(400).json({ erro: "Mensagem longa demais." });
+  const cl = (await db.ler("clientes", c.clienteId)) || {}, g = (await db.ler("config", "geral")) || {};
+  const para = gw.numero(cl.telefone), rota = c.rota || cl.rota || "", de = gw.numeroDaRota(g, rota);
+  if (!para) return res.status(400).json({ erro: "O cliente não tem celular válido no cadastro." });
+  if (!de) return res.status(400).json({ erro: `A rota ${rota || "(sem rota)"} não tem WhatsApp cadastrado em Configurações.` });
+  const f = comprovante ? await db.comprovantes.ler(String(contratoId)) : null;
+  if (comprovante && !f) return res.status(404).json({ erro: "Este contrato não tem comprovante." });
+  try {
+    if (t) await gw.enviaTexto({ de, para, texto: t, id: "ct-" + contratoId });
+    if (f) await gw.enviaArquivo({ de, para, tipo: f.tipo, dados: f.dados, nome: `comprovante-pix.${f.tipo === "application/pdf" ? "pdf" : f.tipo === "image/png" ? "png" : "jpg"}`, id: "comp-" + contratoId });
+  } catch (e) {
+    audita(req, { acao: "whatsapp_erro", colecao: "contratos", id: String(contratoId), depois: { de, para, erro: String(e.message).slice(0, 200) } });
+    return res.status(502).json({ erro: "O WhatsGW recusou: " + String(e.message).slice(0, 200) });
+  }
+  audita(req, { acao: "whatsapp_enviado", colecao: "contratos", id: String(contratoId), depois: { de, para, comprovante: !!f, texto: t.slice(0, 300) } });
+  res.json({ ok: true, de });
 }));
 
 /* ---------- pré-cadastro público ---------- */

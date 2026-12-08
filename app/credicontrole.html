@@ -433,6 +433,7 @@ async function boot(){
   for(const col of ["clientes","contratos","transacoes"]){
     db.collection(col).limit(1000).onSnapshot(s=>{S[col]=s.docs.map(d=>({id:d.id,...d.data()}));S.loaded[col]=1;render()},err);
   }
+  fetch("/api/whats").then(r=>r.ok?r.json():{}).then(j=>{S.whats=j;render()}).catch(()=>{});
   db.doc("config/geral").onSnapshot(s=>{S.config=s.exists?s.data():{};S.loaded.config=1;render()},err);
   // lembretes: dias de aviso (config/lembretes) e quem já foi avisado (avisos)
   db.doc("config/lembretes").onSnapshot(s=>{S.lemb=s.exists?s.data():{};render()},err);
@@ -699,7 +700,7 @@ function viewLembretes(){
     if(x.situacao==="avisado")return `<span class="pill ok">Avisado</span> <span class="muted">${esc(x.aviso.por||"")} ${new Date(x.aviso.quando).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})}</span> <a class="btn sm" href="${link}" target="_blank" rel="noopener">Abrir de novo</a>`;
     if(x.situacao==="recusa")return '<span class="pill">Não quer receber</span>';
     if(x.situacao==="semtel")return '<span class="pill warn">Sem celular</span>';
-    return `<a class="btn sm pri" data-act="avisar" data-id="${x.id}" href="${link}" target="_blank" rel="noopener">Abrir conversa</a>`};
+    return podeZap(x.c)?`<button class="sm pri" data-act="avisarZap" data-id="${x.id}">Enviar pela rota</button><a class="btn sm" data-act="avisar" data-id="${x.id}" href="${link}" target="_blank" rel="noopener">Abrir conversa</a>`:`<a class="btn sm pri" data-act="avisar" data-id="${x.id}" href="${link}" target="_blank" rel="noopener">Abrir conversa</a>`};
   return `<p class="muted" style="margin-top:0">O botão abre a conversa no seu WhatsApp (celular ou WhatsApp Web) com a mensagem pronta: é só conferir e enviar. O texto é o de Configurações → Mensagem de cobrança. <b>${feitos} de ${l.length}</b> já avisados hoje.</p>
   <section class="panel">${l.length?`<div class="tbl"><table><thead><tr><th>Cliente</th><th>Vencimento</th><th>Telefone</th><th class="num">Valor</th><th></th></tr></thead><tbody>${l.map(x=>`<tr><td><b>${esc(x.cl.nome)}</b>${ex(x.c)}</td><td>${fdate(x.p.venc)} <span class="muted">${quandoVence(x.falta)}</span></td><td>${esc(x.cl.telefone||"—")}</td><td class="num">${money(x.e.devido)}</td><td><div class="row">${acao(x)}</div></td></tr>`).join("")}</tbody></table></div>`:`<div class="empty"><b>Ninguém para avisar hoje</b>Aparecem aqui os vencimentos de ${diasLemb().map(quandoVence).join(" e ")}.</div>`}</section>`;
 }
@@ -880,7 +881,9 @@ VIEWS.relatorios=()=>{
   ${semPer?`<div class="toolbar"><span class="muted">A carteira mostra a posição de hoje (${fdate(today())}).</span></div>`:`<div class="toolbar">${seletorPeriodo()}<span class="muted" style="margin-left:auto">${esc(nome)} · ${ui.relTab==="comparativo"?"12 meses até "+mesNome(P.ate.slice(0,7)):esc(P.nome)}</span></div>`}
   ${RELV[ui.relTab](R,P,abas)}`;
 };
-VIEWS.ajustes=()=>`<section class="panel"><header><h2>Configurações</h2></header><div class="body"><form id="fCfg" class="form">
+// situação dos números no WhatsGW: pede uma vez por abertura de Configurações
+let zapPedido=0;function pedeZapEstado(){if(!S.whats?.ativo||!souAdmin()||Date.now()-zapPedido<60000)return "";zapPedido=Date.now();fetch("/api/whats/estado").then(r=>r.ok?r.json():{}).then(j=>{S.zapEstado=j.numeros||[];if(view==="ajustes")render()}).catch(()=>{});return ""}
+VIEWS.ajustes=()=>`${pedeZapEstado()}<section class="panel"><header><h2>Configurações</h2></header><div class="body"><form id="fCfg" class="form">
   <h3 class="full" style="margin:0">Dados da empresa</h3>
   <label class="f full">Nome exibido no sistema<input name="nome" id="cfgNome" value="${esc(cfg("nome"))}" required></label>
   <label class="f full">Nome da empresa no formulário público de pré-cadastro<input name="empresaPublica" id="cfgEmpresa" value="${esc(cfg("empresaPublica")||"")}" placeholder="Quem recebe os dados (obrigatório pela LGPD)"></label>
@@ -897,6 +900,10 @@ VIEWS.ajustes=()=>`<section class="panel"><header><h2>Configurações</h2></head
   <label class="f full">Texto de privacidade do formulário público<textarea name="avisoPrivacidade" id="cfgAviso" placeholder="Deixe vazio para usar o texto padrão">${esc(cfg("avisoPrivacidade")||"")}</textarea></label>
   <label class="f full">Rotas (separadas por vírgula)<input name="rotas" id="cfgRotas" value="${esc(cfg("rotas")||"")}" placeholder="Rota 1, Rota 2, Rota 3"><span class="muted" style="font-weight:400">Cada operador é ligado a uma rota em Usuários e só altera os clientes dela; os das outras rotas ele só consulta.</span></label>
   <div class="f full"><span>Metas mensais por rota (R$)</span>${rotas().length?`<div class="tbl"><table><thead><tr><th>Rota</th><th>Meta de vendas (empréstimos)</th><th>Meta de recebimento</th></tr></thead><tbody>${rotas().map(r=>`<tr><td><b>${esc(r)}</b></td><td><input type="number" step="0.01" min="0" data-meta="${esc(r)}" data-k="vendas" value="${meta(r,"vendas")||""}" placeholder="0,00"></td><td><input type="number" step="0.01" min="0" data-meta="${esc(r)}" data-k="recebimento" value="${meta(r,"recebimento")||""}" placeholder="0,00"></td></tr>`).join("")}</tbody></table></div>`:""}<span class="muted" style="font-weight:400">Aparecem em Relatórios, com quanto da meta já foi atingido. Rota nova: salve as rotas primeiro e depois defina a meta.</span></div>
+  <div class="f full"><span>WhatsApp das rotas (WhatsGW)</span>${S.whats?.ativo?"":`<div class="banner" style="margin:0">O WhatsGW ainda não está ligado no servidor (falta a WHATSGW_APIKEY). Dá para cadastrar os números agora; o envio começa quando a chave for configurada.</div>`}
+    <div class="tbl"><table><thead><tr><th>Rota</th><th>Número de trabalho (com DDD)</th><th>Situação no WhatsGW</th></tr></thead><tbody>${[...rotas(),""].map(r=>{const v=r?(cfg("zapRotas")||{})[r]||"":cfg("zapPadrao")||"",n=zapNum(v),st=(S.zapEstado||[]).find(x=>x.numero===n);
+      return `<tr><td><b>${r?esc(r):"Padrão"}</b>${r?"":`<div class="muted" style="font-size:12px">clientes sem rota e rotas sem número</div>`}</td><td><input ${r?`data-zap="${esc(r)}"`:'name="zapPadrao"'} inputmode="tel" value="${esc(v)}" placeholder="${r?"vazio: usa o padrão":"(27) 99999-0000"}"></td><td>${!n?'<span class="muted">—</span>':!st?'<span class="muted">…</span>':st.ok?`<span class="pill ok">Respondeu</span> <span class="muted" style="font-size:12px">${esc(String(st.info??""))}</span>`:`<span class="pill bad">Erro</span> <span class="muted" style="font-size:12px">${esc(st.erro||"")}</span>`}</td></tr>`}).join("")}</tbody></table></div>
+    <span class="muted" style="font-weight:400">Os números precisam estar conectados na conta do WhatsGW. Os lembretes automáticos, a mensagem de cobrança, o resumo e o comprovante saem do número da rota do cliente.</span></div>
   <label class="f full" style="flex-direction:row;align-items:center;gap:8px;font-weight:500;color:var(--fg)"><input type="checkbox" name="operadorRecebe" style="width:auto" ${cfg("operadorRecebe")?"checked":""}>Operadores podem registrar recebimentos (dar baixa). Desmarcado, só o administrador dá baixa.</label>
   <div class="row full"><button class="pri" type="submit">Salvar configurações</button></div></form></div></section>
   <section class="panel" style="margin-top:14px"><header><h2>Dados de exemplo</h2></header><div class="body"><p style="margin-top:0">Registros marcados como <span class="ex">exemplo</span> servem só para você conhecer o sistema. Remova todos antes de começar com seus clientes reais.</p><button class="danger" data-act="limparEx" ${[...S.clientes,...S.contratos,...S.transacoes].some(x=>x.exemplo)?"":"disabled"}>Remover dados de exemplo</button></div></section>`;
@@ -1117,6 +1124,22 @@ function anexarComp(cid){
 // Mandar o comprovante junto com uma mensagem. O WhatsApp por link (wa.me) só leva texto, então o texto leva um endereço que abre
 // o comprovante sem login (assinado, com validade). No celular, Compartilhar manda o arquivo de verdade, sem precisar do endereço;
 // no computador a foto também fica copiada, para quem quiser colar.
+// WhatsApp da rota (WhatsGW): o servidor manda do número da rota do cliente (Configurações → WhatsApp das rotas);
+// sem número na rota, do número padrão. "Abrir no meu WhatsApp" continua como segunda opção.
+const zapNum=t=>{let d=String(t||"").replace(/\D/g,"");if(d.length===10||d.length===11)d="55"+d;return /^55\d{10,11}$/.test(d)?d:""};
+const fmtZap=n=>n?`(${n.slice(2,4)}) ${n.slice(4,-4)}-${n.slice(-4)}`:"";
+const zapDaRota=c=>{const m=cfg("zapRotas")||{},r=rotaDoc(c);return zapNum(r&&m[r])||zapNum(cfg("zapPadrao"))};
+const podeZap=c=>!!(S.whats?.ativo&&zapDaRota(c)&&zapNum(cli(c.clienteId).telefone));
+const zapInfo=c=>podeZap(c)?`<p class="muted" style="margin:0;font-size:12.5px">Pelo sistema, a mensagem sai do WhatsApp da ${esc(rotaDoc(c)||"empresa")}: <b>${fmtZap(zapDaRota(c))}</b>. A resposta do cliente chega nesse número.</p>`:"";
+const btnZap=(c,rot="Enviar pelo WhatsApp da rota")=>podeZap(c)?`<button class="pri" id="zapEnv">${rot}</button>`:"";
+async function zapEnvia(cid,texto,comprovante){
+  const r=await fetch("/api/whats/enviar",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({contratoId:cid,texto,comprovante:!!comprovante})});
+  const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.erro||"Erro "+r.status);return j}
+// liga o botão #zapEnv da janela aberta; texto() = mensagem na hora do clique
+function ligaZap(cid,texto,comprovante,depois){const b=$("#zapEnv");if(!b)return;const rot=b.textContent;
+  b.onclick=async()=>{b.disabled=true;b.textContent="Enviando…";
+    try{const j=await zapEnvia(cid,texto(),comprovante);closeTop();toast("Enviado pelo WhatsApp "+fmtZap(j.de));depois&&depois()}
+    catch(e){toast(e.message);b.disabled=false;b.textContent=rot}}}
 async function linkComp(c){
   try{const r=await fetch("/api/comprovante/"+encodeURIComponent(c.id)+"/link");if(!r.ok)throw 0;const j=await r.json();return {linha:"\n\nClique no link em azul para ter acesso ao comprovante:\n"+location.origin+j.caminho,dias:j.dias}}
   catch(_){toast("Não deu para gerar o link do comprovante. A mensagem vai sem ele.");return {linha:"",dias:0}}
@@ -1129,7 +1152,7 @@ function envioComp(c,full,atual,lk){
   return {cel,
     aviso:p(val+(cel?" Para mandar o arquivo em vez do link, toque em <b>Compartilhar</b> e escolha o WhatsApp (o texto também fica copiado)."
       :img?" Se quiser mandar também a foto, cole com <b>Ctrl+V</b> na conversa.":" Se quiser mandar também o PDF, clique em <b>Baixar comprovante</b> e arraste para a conversa.")),
-    botoes:(cel?'<button id="shComp">Compartilhar</button>':`<a class="btn" href="${url}?baixar=1" download>Baixar comprovante</a>`)+(full?'<button class="pri" id="waComp">Abrir no WhatsApp</button>':""),
+    botoes:(cel?'<button id="shComp">Compartilhar</button>':`<a class="btn" href="${url}?baixar=1" download>Baixar comprovante</a>`)+(full?`<button class="${podeZap(c)?"":"pri"}" id="waComp">${podeZap(c)?"Abrir no meu WhatsApp":"Abrir no WhatsApp"}</button>`:"")+btnZap(c),
     liga(){
       const abre=()=>window.open(`https://wa.me/${full}?text=${encodeURIComponent(atual())}`,"_blank","noopener"),w=$("#waComp");
       const blob=fetch(url).then(r=>r.ok?r.blob():Promise.reject(new Error("erro "+r.status)));blob.catch(()=>{});
@@ -1148,8 +1171,8 @@ async function enviarComp(cid){
   const lk=await linkComp(c),cl=cli(c.clienteId),txt=`Olá ${(cl.nome||"").split(" ")[0]}, tudo bem? Segue o comprovante do Pix de ${money(c.valor)} referente ao seu empréstimo. Qualquer dúvida estou à disposição.`+lk.linha;
   const tel=String(cl.telefone||"").replace(/\D/g,""),full=tel.length>=10&&tel.length<=11?"55"+tel:tel,ev=envioComp(c,full,()=>txt,lk);
   openModal(`<h3>Enviar comprovante · ${esc(cl.nome)}</h3><div class="muted">${esc(cl.telefone||"sem telefone")}</div><div class="msgbox" id="msgTxt" style="overflow-wrap:anywhere">${esc(txt)}</div>
-  ${ev.aviso}<div class="row end"><button data-act="close">Fechar</button>${ev.botoes}</div>`);
-  ev.liga();
+  ${podeZap(c)?zapInfo(c)+`<p class="muted" style="margin:0;font-size:12.5px">Pelo WhatsApp da rota, o comprovante vai como arquivo, sem o link.</p>`:ev.aviso}<div class="row end"><button data-act="close">Fechar</button>${ev.botoes}</div>`);
+  ev.liga();ligaZap(cid,()=>txt.replace(lk.linha,""),true);
 }
 // Texto do resumo: o que foi combinado no contrato (valor e data de cada parcela como foram lançados)
 function textoResumo(c){
@@ -1170,9 +1193,9 @@ async function enviarResumo(cid){
   openModal(`<h3>Enviar resumo · ${esc(cl.nome)}</h3><div class="muted">${esc(cl.telefone||"sem telefone")}${adm?" · pode mudar o texto antes de enviar":""}</div>
   ${pixEmpresa()?"":`<div class="banner" style="margin:0">A chave Pix para pagamento está vazia em Configurações.</div>`}
   ${adm?`<textarea id="resTxt" aria-label="Mensagem do resumo" style="min-height:min(380px,45vh);font-size:13px">${esc(txt)}</textarea>`:`<div class="msgbox" id="resTxt" style="overflow-wrap:anywhere">${esc(txt)}</div>`}
-  ${ev?ev.aviso:`<p class="muted" style="margin:0;font-size:12.5px">Este contrato ainda não tem comprovante do Pix: vai só o texto. Anexe o comprovante no contrato para mandar os dois juntos.</p>`}
-  <div class="row end"><button data-act="close">Fechar</button><button id="cpRes">Copiar texto</button>${full&&!ev?`<a class="btn pri" id="waRes" target="_blank" rel="noopener">Abrir no WhatsApp</a>`:""}${ev?ev.botoes:""}</div>`);
-  if(ev)ev.liga();
+  ${zapInfo(c)}${ev?(podeZap(c)?`<p class="muted" style="margin:0;font-size:12.5px">Pelo WhatsApp da rota, o comprovante vai junto como arquivo, sem o link.</p>`:ev.aviso):`<p class="muted" style="margin:0;font-size:12.5px">Este contrato ainda não tem comprovante do Pix: vai só o texto. Anexe o comprovante no contrato para mandar os dois juntos.</p>`}
+  <div class="row end"><button data-act="close">Fechar</button><button id="cpRes">Copiar texto</button>${full&&!ev?`<a class="btn ${podeZap(c)?"":"pri"}" id="waRes" target="_blank" rel="noopener">${podeZap(c)?"Abrir no meu WhatsApp":"Abrir no WhatsApp"}</a>`:""}${ev?ev.botoes:btnZap(c)}</div>`);
+  if(ev)ev.liga();ligaZap(cid,()=>lk?atual().replace(lk.linha,""):atual(),!!lk);
   const w=$("#waRes");if(w){w.href=link();if(adm)$("#resTxt").addEventListener("input",()=>{w.href=link()})}
   $("#cpRes").onclick=()=>copiar(atual(),"Resumo copiado");
 }
@@ -1419,8 +1442,9 @@ function mensagem(cid,n,extra=0){
   const cl=cli(c.clienteId);
   const txt=cfg("msg").replace(/\{nome\}/g,(cl.nome||"").split(" ")[0]).replace(/\{parcela\}/g,k.parc).replace(/\{valor\}/g,money(k.valor)).replace(/\{vencimento\}/g,fdate(k.venc)).replace(/\{atraso\}/g,k.atraso+" dias");
   const tel=String(cl.telefone||"").replace(/\D/g,""),full=tel.length>=10&&tel.length<=11?"55"+tel:tel;
-  openModal(`<h3>Mensagem de cobrança</h3><div class="muted">${esc(cl.nome)} · ${esc(cl.telefone||"sem telefone")}</div><div class="msgbox" id="msgTxt">${esc(txt)}</div>
-  <div class="row end"><button data-act="close">Fechar</button><button id="cpMsg">Copiar texto</button>${full?`<a class="btn pri" target="_blank" rel="noopener" href="https://wa.me/${full}?text=${encodeURIComponent(txt)}">Abrir no WhatsApp</a>`:""}</div>`);
+  openModal(`<h3>Mensagem de cobrança</h3><div class="muted">${esc(cl.nome)} · ${esc(cl.telefone||"sem telefone")}</div><div class="msgbox" id="msgTxt">${esc(txt)}</div>${zapInfo(c)}
+  <div class="row end"><button data-act="close">Fechar</button><button id="cpMsg">Copiar texto</button>${full?`<a class="btn ${podeZap(c)?"":"pri"}" target="_blank" rel="noopener" href="https://wa.me/${full}?text=${encodeURIComponent(txt)}">${podeZap(c)?"Abrir no meu WhatsApp":"Abrir no WhatsApp"}</a>`:""}${btnZap(c)}</div>`);
+  ligaZap(cid,()=>txt,false);
   $("#cpMsg").onclick=()=>{navigator.clipboard?.writeText(txt).then(()=>toast("Mensagem copiada"),()=>{const r=document.createRange();r.selectNodeContents($("#msgTxt"));const s=getSelection();s.removeAllRanges();s.addRange(r);toast("Texto selecionado: use Ctrl+C")})};
 }
 function formLanc(){
@@ -1460,6 +1484,8 @@ document.addEventListener("click",async e=>{
     case"tirarMulta":tirarMulta(id,n);break;
     case"confirmarPix":formConfirmarPix(id);break;
     case"cobrar":perguntaMulta(id,n,x=>mensagem(id,n,x));break;
+    case"avisarZap":{const x=lembretesHoje().find(y=>y.id===id);if(!x||x.aviso)break;a.disabled=true;a.textContent="Enviando…";
+      zapEnvia(x.c.id,textoLembrete(x)).then(j=>{toast("Enviado pelo WhatsApp "+fmtZap(j.de));return put("avisos",{id,quando:new Date().toISOString(),por:window.__ccUsuario||"",contratoId:x.c.id,clienteId:x.c.clienteId,venc:x.p.venc,falta:x.falta,pelaRota:j.de})}).catch(e=>{toast(e.message);a.disabled=false;a.textContent="Enviar pela rota"});break}
     case"avisar":{const x=lembretesHoje().find(y=>y.id===id);if(x&&!x.aviso)put("avisos",{id,quando:new Date().toISOString(),por:window.__ccUsuario||"",contratoId:x.c.id,clienteId:x.c.clienteId,venc:x.p.venc,falta:x.falta}).catch(()=>{});break} // o link abre o WhatsApp normalmente
     case"estornar":estornar(id,n);break;
     case"estornarSaldo":estornarSaldo(id);break;
@@ -1502,7 +1528,8 @@ document.addEventListener("input",e=>{
 });
 document.addEventListener("submit",async e=>{
   if(e.target.id!=="fCfg")return;e.preventDefault();const d=formData(e.target);
-  try{if(!canWrite)throw 0;await db.doc("config/geral").set({nome:d.nome,taxa:+d.taxa,saldoInicial:+d.saldoInicial||0,multa:+d.multa,multaFixa:Math.max(0,r2(+d.multaFixa||0)),mora:+d.mora,corteDias:Math.max(1,parseInt(d.corteDias)||1),msg:d.msg,pixEmpresa:(d.pixEmpresa||"").trim(),msgResumo:(d.msgResumo||"").trim(),empresaPublica:(d.empresaPublica||"").trim(),avisoPrivacidade:(d.avisoPrivacidade||"").trim(),rotas:(d.rotas||"").split(",").map(x=>x.trim()).filter(Boolean).join(", "),operadorRecebe:d.operadorRecebe==="on",metas:lerMetas(e.target)});toast("Configurações salvas")}catch(_){toast("Não foi possível salvar.")}
+  const zapRuim=[...e.target.querySelectorAll("[data-zap],[name=zapPadrao]")].find(i=>i.value.trim()&&!zapNum(i.value));if(zapRuim){toast("WhatsApp inválido: "+zapRuim.value+". Use DDD + número.");zapRuim.focus();return}zapPedido=0;
+  try{if(!canWrite)throw 0;await db.doc("config/geral").set({nome:d.nome,taxa:+d.taxa,saldoInicial:+d.saldoInicial||0,multa:+d.multa,multaFixa:Math.max(0,r2(+d.multaFixa||0)),mora:+d.mora,corteDias:Math.max(1,parseInt(d.corteDias)||1),msg:d.msg,pixEmpresa:(d.pixEmpresa||"").trim(),msgResumo:(d.msgResumo||"").trim(),empresaPublica:(d.empresaPublica||"").trim(),avisoPrivacidade:(d.avisoPrivacidade||"").trim(),rotas:(d.rotas||"").split(",").map(x=>x.trim()).filter(Boolean).join(", "),operadorRecebe:d.operadorRecebe==="on",metas:lerMetas(e.target),zapPadrao:(d.zapPadrao||"").trim(),zapRotas:Object.fromEntries([...e.target.querySelectorAll("[data-zap]")].map(i=>[i.dataset.zap,i.value.trim()]).filter(([,v])=>v))});toast("Configurações salvas")}catch(_){toast("Não foi possível salvar.")}
 });
 $("#menuBtn").onclick=e=>{e.stopPropagation();$("#side").classList.toggle("open")};
 document.addEventListener("click",e=>{const s=$("#side");if(s.classList.contains("open")&&!s.contains(e.target)&&!e.target.closest("#menuBtn"))s.classList.remove("open")},true); // tocar fora fecha o menu no celular

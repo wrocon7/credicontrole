@@ -18,5 +18,5 @@ jobs:
         run: |
           if [ -z "$APP_URL" ] || [ -z "$CRON_TOKEN" ]; then echo "Cadastre os secrets APP_URL e CRON_TOKEN para ligar os lembretes."; exit 0; fi
           # a Render grátis pode estar "dormindo": a primeira chamada acorda, as tentativas seguintes esperam
-          curl -fsS --retry 4 --retry-delay 30 --retry-all-errors --max-time 120 \
+          curl -fsS --retry 4 --retry-delay 30 --retry-all-errors --max-time 1500 \
             -X POST "$APP_URL/api/tarefas/lembretes" -H "Authorization: Bearer $CRON_TOKEN"

@@ -189,6 +189,27 @@ no WhatsApp** (só administrador): mostra o que sai hoje e o histórico, e tem u
 5. **Ligar** em menu → Lembretes no WhatsApp: marque "Enviar os lembretes automaticamente" e escolha os dias
    (`1, 0` = véspera e dia; acrescente `-3` para avisar três dias depois do vencimento).
 
+### WhatsApp das rotas pelo WhatsGW (dez/2026)
+
+Com o WhatsGW, cada rota manda do seu próprio número de trabalho (números comuns, conectados por QR Code na conta do
+WhatsGW). Quando `WHATSGW_APIKEY` existe, ele substitui a Meta nos lembretes automáticos.
+
+1. No WhatsGW, conecte os números das rotas e copie a **API Key** da conta (uma chave serve para todos os números).
+2. Na Render (Environment): `WHATSGW_APIKEY` = a chave. Opcional: `WHATSGW_PAUSA_MS` (pausa entre lembretes automáticos,
+   padrão 4000; cada pausa sorteia entre 1× e 2× esse valor) e `WHATSGW_URL` (padrão `https://app.whatsgw.com.br/api`).
+3. No sistema, Configurações → **WhatsApp das rotas**: o número de cada rota e o **Padrão** (clientes sem rota e rota sem
+   número). A coluna Situação chama `PhoneState` do WhatsGW para cada número.
+
+O que muda: `whatsgw.js` (`/WhatsGw/Send`, texto e arquivo em base64, `simule_typing`); `lembretes.js` monta o texto da
+Mensagem de cobrança (`{nome} {parcela} {valor} {vencimento} {atraso}`) e escolhe o número pela rota do contrato (ou do
+cliente), gravando `de` na tabela `lembretes`; sem número para a rota, o lembrete fica "pulado" com o motivo.
+`POST /api/whats/enviar` (`{contratoId, texto, comprovante}`, qualquer usuário que enxerga o contrato, 80 envios por hora
+por usuário) é o que os botões "Enviar pelo WhatsApp da rota" usam; vai para a auditoria (`whatsapp_enviado`/`whatsapp_erro`).
+`GET /api/whats` diz se está ligado; `GET /api/whats/estado` (admin) mostra a situação dos números.
+
+Risco: número comum (modo Flexível do WhatsGW) pode ser bloqueado pelo WhatsApp se mandar em massa para quem não conhece.
+Só clientes que aceitaram lembretes recebem os automáticos.
+
 **Consentimento:** a Meta exige que o cliente tenha aceitado receber mensagens. O formulário público pergunta, e quem
 não marcar fica como "não quer lembretes". Para os clientes antigos, use a caixa *"Não mandar lembretes de
 vencimento pelo WhatsApp"* na ficha do cliente.

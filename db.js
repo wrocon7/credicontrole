@@ -62,6 +62,7 @@ export async function migrar() {
   await pool.query(`create table if not exists lembretes(
     chave text primary key, quando timestamptz not null default now(), contrato_id text, cliente_id text, nome text,
     telefone text, valor numeric, vencimento text, status text not null, erro text, wamid text)`);
+  await pool.query("alter table lembretes add column if not exists de text"); // número que mandou (WhatsGW: o WhatsApp da rota)
   // foto do cliente tirada na hora no pré-cadastro (JPEG); fica fora de docs para não pesar a lista que as telas baixam
   await pool.query(`create table if not exists fotos(
     cliente_id text primary key, jpeg bytea not null, tirada timestamptz, criado timestamptz not null default now())`);
@@ -180,12 +181,12 @@ export const lembretes = {
      on conflict (chave) do update set status = excluded.status, quando = now(), erro = null
      where lembretes.status = 'erro' or (lembretes.status = 'enviando' and lembretes.quando < now() - interval '15 minutes') returning chave`,
     [l.chave, l.contratoId, l.clienteId, l.nome, l.telefone, l.valor, l.venc, l.status])).rowCount > 0,
-  concluir: async (chave, { status, erro = null, wamid = null }) =>
-    pool.query("update lembretes set status = $2, erro = $3, wamid = $4, quando = now() where chave = $1", [chave, status, erro, wamid]),
+  concluir: async (chave, { status, erro = null, wamid = null, de = null }) =>
+    pool.query("update lembretes set status = $2, erro = $3, wamid = $4, de = $5, quando = now() where chave = $1", [chave, status, erro, wamid, de]),
   situacao: async chaves => chaves.length
     ? Object.fromEntries((await pool.query("select chave, status, erro from lembretes where chave = any($1)", [chaves])).rows.map(r => [r.chave, r]))
     : {},
-  recentes: async () => (await pool.query("select chave, quando, nome, telefone, valor, vencimento, status, erro from lembretes order by quando desc limit 100")).rows
+  recentes: async () => (await pool.query("select chave, quando, nome, telefone, valor, vencimento, status, erro, de from lembretes order by quando desc limit 100")).rows
     .map(r => ({ ...r, valor: r.valor === null ? null : Number(r.valor) })),
 };
 

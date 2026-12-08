@@ -1,14 +1,20 @@
-// Lembretes de vencimento pelo WhatsApp: API oficial da Meta (Cloud API) com uma mensagem modelo aprovada.
+// Lembretes de vencimento pelo WhatsApp. Dois jeitos: WhatsGW (se houver WHATSGW_APIKEY), que manda o texto de
+// Configurações → Mensagem de cobrança do WhatsApp da rota do cliente; ou a API oficial da Meta (Cloud API), com a
+// mensagem modelo aprovada, de um número só.
 // Uma tarefa diária (agendada fora daqui, ver DEPLOY.md) chama executar(); cada lembrete sai uma vez só.
 import * as db from "./db.js";
 import { calculadora, hojeBR } from "./calculo.js";
+import * as gw from "./whatsgw.js";
 
 const BRL = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const fdata = s => String(s).split("-").reverse().join("/");
 export const PADRAO = { ativo: false, dias: [1, 0] };
 
+export const MSG_PADRAO = "Olá {nome}, tudo bem? Passando para lembrar da parcela {parcela} do seu contrato, no valor de {valor}, com vencimento em {vencimento}. Qualquer dúvida estou à disposição.";
+const meta = () => !!(process.env.WHATSAPP_PHONE_NUMBER_ID && process.env.WHATSAPP_TOKEN && process.env.WHATSAPP_TEMPLATE);
 export const whatsapp = () => ({
-  configurado: !!(process.env.WHATSAPP_PHONE_NUMBER_ID && process.env.WHATSAPP_TOKEN && process.env.WHATSAPP_TEMPLATE),
+  provedor: gw.ativo() ? "whatsgw" : meta() ? "meta" : null,
+  configurado: gw.ativo() || meta(),
   modelo: process.env.WHATSAPP_TEMPLATE || null,
   idioma: process.env.WHATSAPP_TEMPLATE_LANG || "pt_BR",
 });
@@ -38,13 +44,16 @@ export async function pendentes(hoje = hojeBR()) {
     } else {
       for (const p of c.parcelas || []) if (!k.quitadaP(p)) vencendo.push({ parcela: p.n, venc: p.venc, valor: k.encargos(p, c, hoje).devido });
     }
-    const cli = clientes.get(c.clienteId) || {};
+    const cli = clientes.get(c.clienteId) || {}, rota = c.rota || cli.rota || "", de = gw.ativo() ? gw.numeroDaRota(geral, rota) : null;
+    const total = c.modalidade === "saldo" ? 0 : (c.parcelas || []).length;
     for (const it of vencendo) {
       const falta = k.days(hoje, it.venc);
       if (!conf.dias.includes(falta)) continue;
       const telefone = telefoneWhats(cli.telefone);
-      itens.push({ chave: `${id}|${it.parcela}|${it.venc}|${falta}`, contratoId: id, clienteId: c.clienteId, nome: cli.nome || "", telefone, falta, ...it,
-        motivo: cli.semLembrete ? "cliente não quer" : !telefone ? "sem celular válido" : null });
+      const v = { nome: (cli.nome || "").split(" ")[0], parcela: total ? `${it.parcela}/${total}` : "única", valor: BRL.format(it.valor), vencimento: fdata(it.venc), atraso: Math.max(0, -falta) + " dias" };
+      const texto = (String(geral.msg || "").trim() || MSG_PADRAO).replace(/\{(\w+)\}/g, (m, x) => v[x] ?? m);
+      itens.push({ chave: `${id}|${it.parcela}|${it.venc}|${falta}`, contratoId: id, clienteId: c.clienteId, nome: cli.nome || "", telefone, falta, ...it, rota, de, texto,
+        motivo: cli.semLembrete ? "cliente não quer" : !telefone ? "sem celular válido" : gw.ativo() && !de ? `a rota ${rota || "(sem rota)"} não tem WhatsApp` : null });
     }
   }
   return { conf, itens };
@@ -75,14 +84,21 @@ export async function executar({ hoje = hojeBR(), forcar = false } = {}) {
   if (!conf.ativo && !forcar) return { desligado: true, enviados: 0, pulados: 0, falhas: 0 };
   if (!whatsapp().configurado) return { erro: "O WhatsApp não está configurado no servidor.", enviados: 0, pulados: 0, falhas: 0 };
   const total = { enviados: 0, pulados: 0, falhas: 0, jaEnviados: 0 };
+  const pausa = Math.max(0, +(process.env.WHATSGW_PAUSA_MS ?? 4000)); // entre um envio e outro, no WhatsGW (número comum)
+  let primeiro = true;
   for (const it of itens) {
     if (!(await db.lembretes.reservar({ ...it, status: it.motivo ? "pulado" : "enviando" }))) { total.jaEnviados++; continue; }
     if (it.motivo) { await db.lembretes.concluir(it.chave, { status: "pulado", erro: it.motivo }); total.pulados++; continue; }
     try {
-      await db.lembretes.concluir(it.chave, { status: "enviado", wamid: await envia(it) });
+      if (gw.ativo()) {
+        if (!primeiro && pausa) await new Promise(r => setTimeout(r, pausa + Math.random() * pausa));
+        primeiro = false;
+        await gw.enviaTexto({ de: it.de, para: it.telefone, texto: it.texto, id: it.chave });
+        await db.lembretes.concluir(it.chave, { status: "enviado", de: it.de });
+      } else await db.lembretes.concluir(it.chave, { status: "enviado", wamid: await envia(it) });
       total.enviados++;
     } catch (e) {
-      await db.lembretes.concluir(it.chave, { status: "erro", erro: String(e.message).slice(0, 300) });
+      await db.lembretes.concluir(it.chave, { status: "erro", erro: String(e.message).slice(0, 300), de: it.de });
       total.falhas++;
     }
   }

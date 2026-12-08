@@ -31,7 +31,7 @@
   <p class="muted" style="margin-top:0">Há dois jeitos de avisar os clientes dos vencimentos:</p>
   <ul class="muted" style="margin-top:-6px">
     <li><b>Pela equipe (sempre disponível):</b> em Cobranças → <i>Lembretes de hoje</i>, cada cliente tem o botão "Abrir conversa", que abre o WhatsApp de quem está usando (celular ou WhatsApp Web) com a mensagem pronta. A lista mostra quem já foi avisado e por quem.</li>
-    <li><b>Automático:</b> o servidor manda sozinho pela API oficial da Meta, com a mensagem modelo aprovada. Precisa de um número ligado à API (veja o guia). Cada aviso sai uma vez só.</li>
+    <li><b>Automático:</b> o servidor manda sozinho. Com o <b>WhatsGW</b>, cada cliente recebe do WhatsApp da rota dele (Configurações → WhatsApp das rotas), com o texto da Mensagem de cobrança. Sem o WhatsGW, vai pela API oficial da Meta, com a mensagem modelo aprovada. Cada aviso sai uma vez só.</li>
   </ul>
   <div id="erro" class="erro" hidden></div>
   <div class="estado">
@@ -41,7 +41,7 @@
 
   <section class="card"><h2>Configuração</h2>
     <form id="f" class="form">
-      <label class="check"><input type="checkbox" name="ativo"> <span>Enviar automaticamente todos os dias pela API oficial (deixe desmarcado para a equipe avisar pela lista de Cobranças)</span></label>
+      <label class="check"><input type="checkbox" name="ativo"> <span>Enviar automaticamente todos os dias (deixe desmarcado para a equipe avisar pela lista de Cobranças)</span></label>
       <div class="linha">
         <label class="f">Quando avisar (dias antes do vencimento, separados por vírgula)<input name="dias" placeholder="1, 0" inputmode="numeric"></label>
         <button class="pri" type="submit">Salvar</button>
@@ -55,7 +55,7 @@
   </section>
 
   <section class="card"><h2>Últimos envios</h2>
-    <div class="tbl"><table><thead><tr><th>Quando</th><th>Cliente</th><th>Vencimento</th><th>Valor</th><th>Situação</th></tr></thead><tbody id="hist"></tbody></table></div>
+    <div class="tbl"><table><thead><tr><th>Quando</th><th>Cliente</th><th>Vencimento</th><th>Valor</th><th>Situação</th><th>Enviado de</th></tr></thead><tbody id="hist"></tbody></table></div>
   </section>
 </main>
 <script>
@@ -77,7 +77,7 @@ async function carrega() {
   const j = await api("GET", "/api/lembretes");
   const sn = (ok, a, b) => `<span class="${ok ? "sim" : "nao"}">${ok ? a : b}</span>`;
   document.getElementById("eWhats").innerHTML = sn(j.whatsapp.configurado, "Configurado", "Não configurado");
-  document.getElementById("eModelo").textContent = j.whatsapp.modelo ? `modelo "${j.whatsapp.modelo}" (${j.whatsapp.idioma})` : "faltam as variáveis WHATSAPP_* no servidor";
+  document.getElementById("eModelo").textContent = j.whatsapp.provedor === "whatsgw" ? "WhatsGW · do WhatsApp da rota de cada cliente" : j.whatsapp.modelo ? `modelo "${j.whatsapp.modelo}" (${j.whatsapp.idioma})` : "falta a WHATSGW_APIKEY (ou as variáveis WHATSAPP_*) no servidor";
   document.getElementById("eAtivo").innerHTML = j.conf.ativo ? '<span class="sim">Ligado</span>' : 'Desligado <span class="muted" style="font-size:13px;font-weight:400">· a equipe avisa pela lista</span>';
   document.getElementById("eDias").textContent = "avisa com " + j.conf.dias.map(d => d > 0 ? `${d} dia${d > 1 ? "s" : ""} antes` : d === 0 ? "no dia" : `${-d} dia${d < -1 ? "s" : ""} de atraso`).join(", ");
   document.getElementById("eCron").innerHTML = sn(j.agendamento, "Configurado", "Falta o CRON_TOKEN");
@@ -85,8 +85,8 @@ async function carrega() {
   f.ativo.checked = !!j.conf.ativo; f.dias.value = j.conf.dias.join(", ");
   document.getElementById("previa").innerHTML = j.previa.map(i => `<tr><td><b>${esc(i.nome)}</b></td><td>${esc(i.telefone || "—")}</td><td>${fd(i.venc)}</td><td>${BRL(i.valor)}</td><td>${pill(i.status, i.erro)}</td></tr>`).join("")
     || '<tr><td colspan="5" class="muted">Nenhum vencimento para avisar hoje.</td></tr>';
-  document.getElementById("hist").innerHTML = j.historico.map(h => `<tr><td style="white-space:nowrap">${new Date(h.quando).toLocaleString("pt-BR")}</td><td>${esc(h.nome)}</td><td>${fd(h.vencimento)}</td><td>${BRL(h.valor)}</td><td>${pill(h.status, h.erro)}</td></tr>`).join("")
-    || '<tr><td colspan="5" class="muted">Nenhum lembrete enviado ainda.</td></tr>';
+  document.getElementById("hist").innerHTML = j.historico.map(h => `<tr><td style="white-space:nowrap">${new Date(h.quando).toLocaleString("pt-BR")}</td><td>${esc(h.nome)}</td><td>${fd(h.vencimento)}</td><td>${BRL(h.valor)}</td><td>${pill(h.status, h.erro)}</td><td>${esc(h.de || "—")}</td></tr>`).join("")
+    || '<tr><td colspan="6" class="muted">Nenhum lembrete enviado ainda.</td></tr>';
 }
 f.onsubmit = async e => {
   e.preventDefault();
