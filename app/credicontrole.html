@@ -468,7 +468,7 @@ const short=v=>v>=1e6?"R$ "+(v/1e6).toLocaleString("pt-BR",{maximumFractionDigit
 /* ---------- views ---------- */
 const TITLES={dashboard:"Painel",precadastro:"Pré-cadastro",clientes:"Clientes",contratos:"Contratos",inadimplentes:"Inadimplentes",cobrancas:"Cobranças",caixa:"Caixa e transações",relatorios:"Relatórios",ajustes:"Configurações"};
 const LOTE_LINHAS=200; // listas longas mostram as primeiras linhas e um botão "mostrar mais": desenhar milhares trava a tela
-const ui={cliQ:"",cliSt:"todos",conQ:"",conSt:"todos",conRota:"todas",cobTab:"lembretes",cliRota:"",cxRota:"todas",relRota:"todas",relTab:"resumo",per:{tipo:"mes",mes:today().slice(0,7),de:"",ate:""},cliMax:LOTE_LINHAS,conMax:LOTE_LINHAS};
+const ui={dRota:"todas",dPer:{tipo:"tudo",mes:today().slice(0,7),de:"",ate:""},cliQ:"",cliSt:"todos",conQ:"",conSt:"todos",conRota:"todas",cobTab:"lembretes",cliRota:"",cxRota:"todas",relRota:"todas",relTab:"resumo",per:{tipo:"mes",mes:today().slice(0,7),de:"",ate:""},cliMax:LOTE_LINHAS,conMax:LOTE_LINHAS};
 function corta(list,chave){
   const tot=list.length,lim=ui[chave];
   return {vis:tot>lim?list.slice(0,lim):list,resto:tot>lim?`<div class="empty" style="padding:14px 20px">Mostrando ${lim} de ${tot}. <button class="sm" data-act="mais" data-k="${chave}">Mostrar mais ${LOTE_LINHAS}</button> Ou refine a busca.</div>`:""};
@@ -506,11 +506,17 @@ function restoreFocus(){if(!focusId)return;const e=document.getElementById(focus
 
 const VIEWS={};
 VIEWS.dashboard=()=>{
-  const t=today(),ab=abertas();
-  const totalEmp=S.contratos.filter(c=>!c.cancelado&&!c.pendente).reduce((a,c)=>a+(+c.valor||0),0);
-  const recebido=S.transacoes.filter(x=>x.tipo==="entrada"&&x.contratoId).reduce((a,x)=>a+(+x.valor||0),0);
-  const quit=S.contratos.filter(c=>statusC(c)==="quitado").length;
-  const ativos=S.contratos.filter(c=>["ativo","atrasado"].includes(statusC(c)));
+  // rota (só o administrador escolhe; o operador já recebe só a dele) e período, como no fechamento.
+  // O período vale para o que é movimento (emprestado e recebido); saldo e atrasos são a posição de hoje.
+  const adm=souAdmin(),abasD=adm?abasRota():null;if(adm&&!abasD[ui.dRota])ui.dRota="todas";
+  const R=adm?ui.dRota:"todas",P=periodo("dPer"),tudo=ui.dPer.tipo==="tudo";
+  const CS=S.contratos.filter(c=>daRota(c,R)),TS=S.transacoes.filter(x=>daRota(x,R));
+  const t=today(),ab=abertas().filter(x=>daRota(x.c,R));
+  const emp=CS.filter(c=>!c.cancelado&&!c.pendente&&(tudo||noPer(c.dataContrato,P)));
+  const totalEmp=emp.reduce((a,c)=>a+(+c.valor||0),0);
+  const recebido=TS.filter(x=>x.tipo==="entrada"&&x.contratoId&&(tudo||noPer(x.data,P))).reduce((a,x)=>a+(+x.valor||0),0);
+  const quit=CS.filter(c=>statusC(c)==="quitado").length;
+  const ativos=CS.filter(c=>["ativo","atrasado"].includes(statusC(c)));
   const saldo=ab.reduce((a,x)=>a+r2(x.p.valor-x.e.pago),0);
   const atras=ab.filter(x=>x.e.atraso>0),inadL=ab.filter(emInad);
   const vAtras=inadL.reduce((a,x)=>a+r2(x.p.valor-x.e.pago),0);
@@ -524,14 +530,16 @@ VIEWS.dashboard=()=>{
   const nCon=fl=>{const n=new Set(ab.filter(fl).map(x=>x.c.id)).size;return n+(n===1?" contrato":" contratos")};
   const inadMes=atras.filter(x=>x.p.venc.slice(0,7)===mes);
   // recebimentos 30 dias
-  const rec=[];for(let i=29;i>=0;i--){const dd=addDays(t,-i);rec.push({l:fdate(dd).slice(0,5),t:fdate(dd),v:S.transacoes.filter(x=>x.tipo==="entrada"&&x.contratoId&&x.data===dd).reduce((a,x)=>a+(+x.valor||0),0),hi:i===0})}
+  const rec=[];for(let i=29;i>=0;i--){const dd=addDays(t,-i);rec.push({l:fdate(dd).slice(0,5),t:fdate(dd),v:TS.filter(x=>x.tipo==="entrada"&&x.contratoId&&x.data===dd).reduce((a,x)=>a+(+x.valor||0),0),hi:i===0})}
   // inadimplência 12 meses (valor vencido e ainda em aberto, por mês de vencimento)
   const inm=[];for(let i=11;i>=0;i--){const m=addMonths(mes+"-01",-i).slice(0,7),dm=parse(m+"-01");inm.push({l:dm.toLocaleDateString("pt-BR",{month:"short"}).replace(".",""),t:dm.toLocaleDateString("pt-BR",{month:"long",year:"numeric"}),v:atras.filter(x=>x.p.venc.slice(0,7)===m).reduce((a,x)=>a+r2(x.p.valor-x.e.pago),0)})}
   const prox=ab.filter(x=>x.p.venc>=t).sort((a,b)=>a.p.venc.localeCompare(b.p.venc)).slice(0,6);
   const emptyNote=!S.contratos.length?`<div class="panel" style="margin-bottom:14px"><div class="empty"><b>Sua carteira ainda está vazia</b>Cadastre um cliente e crie o primeiro contrato. Os indicadores abaixo se preenchem sozinhos.</div></div>`:"";
-  return `${emptyNote}<div class="kpis">
-    ${kpi("Total emprestado",money(totalEmp),`${S.contratos.filter(c=>!c.cancelado&&!c.pendente).length} contratos`)}
-    ${kpi("Total recebido",money(recebido),`${quit} contrato${quit===1?"":"s"} quitado${quit===1?"":"s"}`)}
+  const filtros=`${adm&&rotas().length?`<div class="toolbar"><div class="tabs">${tabs("dRota",abasD)}</div></div>`:""}<div class="toolbar">${seletorPeriodo("dPer",true)}<span class="muted" style="margin-left:auto">${esc(adm?abasD[R]:eu().rota||"Minha rota")} · ${esc(P.nome)}${tudo?"":" · saldo e atrasos de hoje"}</span></div>`;
+  const noP=tudo?"":" · "+P.nome;
+  return `${filtros}${emptyNote}<div class="kpis">
+    ${kpi("Total emprestado",money(totalEmp),`${emp.length} contrato${emp.length===1?"":"s"}${noP}`)}
+    ${kpi("Total recebido",money(recebido),tudo?`${quit} contrato${quit===1?"":"s"} quitado${quit===1?"":"s"}`:P.nome)}
     ${kpi("Saldo a receber",money(saldo),`${ativos.length} contratos ativos`)}
     ${kpi("Taxa de inadimplência",taxa.toLocaleString("pt-BR",{maximumFractionDigits:1})+"%",`${money(vAtras)} em ${cAtras} contratos`,taxa>0?"bad":"")}
   </div><div class="kpis">
@@ -570,11 +578,13 @@ VIEWS.clientes=()=>{
   return `<div class="toolbar"><input type="search" id="cliQ" placeholder="Buscar por nome, CPF, RG ou telefone" value="${esc(ui.cliQ)}" aria-label="Buscar clientes"><div class="tabs">${tabs("cliSt",{todos:"Todos",atraso:"Em atraso",bloqueado:"Bloqueados"})}</div></div>
   <div class="toolbar"><div class="tabs">${tabs("cliRota",abas)}</div><span class="muted" style="margin-left:auto">${l.length} cliente${l.length===1?"":"s"}</span></div><section class="panel">${cliRows(l)}</section>`;
 };
+// O que o pré-cadastro repetido traz de diferente do cadastro aprovado: chave Pix e telefone ([rótulo, novo, atual]).
+const difDup=(c,d)=>[["Chave Pix nova","chavePix"],["Telefone novo","telefone"]].filter(([,k])=>(c[k]||"").trim()&&(c[k]||"").trim()!==(d[k]||"").trim()).map(([l,k])=>[l,c[k].trim(),(d[k]||"").trim(),k]);
 VIEWS.precadastro=()=>{
   const l=S.clientes.filter(c=>c.status==="pre").sort((a,b)=>(b.criadoEm||"").localeCompare(a.criadoEm||""));
   // CPF de um cliente já aprovado: não dá para aprovar (o servidor também recusa); abre o cadastro que já existe
   const dig=x=>String(x.cpf||"").replace(/\D/g,""),dupDe=c=>dig(c)?S.clientes.find(x=>x.id!==c.id&&x.status!=="pre"&&dig(x)===dig(c)):null;
-  return `<p class="muted" style="margin-top:0">Pessoas interessadas que ainda não foram aprovadas. Ao aprovar, o cadastro vai para Clientes e já pode receber contratos.</p><section class="panel">${l.length?`<div class="tbl"><table><thead><tr><th>Nome</th><th>CPF</th><th>Telefone</th><th>Empresa</th><th>Origem</th><th>Cadastrado em</th><th></th></tr></thead><tbody>${l.map(c=>{const d=dupDe(c);return `<tr><td><b>${esc(c.nome)}</b>${ex(c)}${d?`<div style="color:var(--bad);font-weight:600;font-size:13px">CPF já cadastrado: ${esc(d.nome)} (${esc(d.rota||"sem rota")})</div>`:/^Atenção/.test(c.obs||"")?`<div class="muted" style="color:var(--warn)">${esc(c.obs)}</div>`:""}</td><td>${esc(c.cpf||"—")}</td><td>${esc(c.telefone||"—")}</td><td>${esc(c.empresa||"—")}</td><td>${c.origem==="link"?`<span class="pill ok">Link${c.franquia?" · "+esc(c.franquia):""}</span>`:'<span class="pill">Manual</span>'}</td><td>${diaDe(c.criadoEm)}</td><td><div class="row">${d?`<button class="sm pri" data-act="verCliente" data-id="${d.id}">Abrir cadastro existente</button>`:`<button class="sm pri" data-act="aprovar" data-id="${c.id}">Aprovar</button>`}<button class="sm" data-act="verCliente" data-id="${c.id}">Abrir</button><button class="sm danger" data-act="recusar" data-id="${c.id}">Recusar</button></div></td></tr>`}).join("")}</tbody></table></div>`:`<div class="empty"><b>Nenhum pré-cadastro pendente</b>Use “Novo pré-cadastro” quando alguém pedir um empréstimo.</div>`}</section>`;
+  return `<p class="muted" style="margin-top:0">Pessoas interessadas que ainda não foram aprovadas. Ao aprovar, o cadastro vai para Clientes e já pode receber contratos.</p><section class="panel">${l.length?`<div class="tbl"><table><thead><tr><th>Nome</th><th>CPF</th><th>Telefone</th><th>Empresa</th><th>Origem</th><th>Cadastrado em</th><th></th></tr></thead><tbody>${l.map(c=>{const d=dupDe(c);return `<tr><td><b>${esc(c.nome)}</b>${ex(c)}${d?`<div style="color:var(--bad);font-weight:600;font-size:13px">CPF já cadastrado: ${esc(d.nome)} (${esc(d.rota||"sem rota")})</div>${difDup(c,d).map(([l,novo,velho])=>`<div style="font-size:12.5px">${l}: <b>${esc(novo)}</b> <span class="muted">(no cadastro: ${esc(velho||"vazio")})</span></div>`).join("")}`:/^Atenção/.test(c.obs||"")?`<div class="muted" style="color:var(--warn)">${esc(c.obs)}</div>`:""}</td><td>${esc(c.cpf||"—")}</td><td>${esc(c.telefone||"—")}</td><td>${esc(c.empresa||"—")}</td><td>${c.origem==="link"?`<span class="pill ok">Link${c.franquia?" · "+esc(c.franquia):""}</span>`:'<span class="pill">Manual</span>'}</td><td>${diaDe(c.criadoEm)}</td><td><div class="row">${d?`${difDup(c,d).length?`<button class="sm pri" data-act="atualizaDup" data-id="${c.id}">Atualizar no cadastro</button>`:""}<button class="sm ${difDup(c,d).length?"":"pri"}" data-act="verCliente" data-id="${d.id}">Abrir cadastro existente</button>`:`<button class="sm pri" data-act="aprovar" data-id="${c.id}">Aprovar</button>`}<button class="sm" data-act="verCliente" data-id="${c.id}">Abrir</button><button class="sm danger" data-act="recusar" data-id="${c.id}">Recusar</button></div></td></tr>`}).join("")}</tbody></table></div>`:`<div class="empty"><b>Nenhum pré-cadastro pendente</b>Use “Novo pré-cadastro” quando alguém pedir um empréstimo.</div>`}</section>`;
 };
 function tabs(key,opts){return Object.entries(opts).map(([k,l])=>`<button class="sm ${ui[key]===k?"on":""}" data-act="tab" data-k="${key}" data-v="${esc(k)}">${esc(l)}</button>`).join("")}
 // Total pago e juros do contrato (os já pagos mais os que estão correndo hoje, nos contratos de saldo devedor).
@@ -672,13 +682,13 @@ const somaTipo=(l,t)=>r2(l.filter(x=>x.tipo===t).reduce((a,x)=>a+(+x.valor||0),0
 const soma=(l,f)=>r2(l.reduce((a,x)=>a+(+f(x)||0),0));
 /* ---------- período (mês, padrão, ou datas escolhidas) ---------- */
 const fimMes=m=>{const [y,mm]=m.split("-").map(Number);return iso(new Date(y,mm,0))};
-function periodo(){const p=ui.per;if(p.tipo==="periodo"&&p.de&&p.ate&&p.de<=p.ate)return {de:p.de,ate:p.ate,nome:fdate(p.de)+" a "+fdate(p.ate)};const m=p.mes||today().slice(0,7);return {de:m+"-01",ate:fimMes(m),nome:mesNome(m)}}
+function periodo(k="per"){const p=ui[k];if(p.tipo==="tudo")return {de:"0000-01-01",ate:"9999-12-31",nome:"Tudo"};if(p.tipo==="periodo"&&p.de&&p.ate&&p.de<=p.ate)return {de:p.de,ate:p.ate,nome:fdate(p.de)+" a "+fdate(p.ate)};const m=p.mes||today().slice(0,7);return {de:m+"-01",ate:fimMes(m),nome:mesNome(m)}}
 const noPer=(d,P)=>!!d&&d>=P.de&&d<=P.ate;
 // quantos "meses" o período vale, para as metas mensais: soma, mês a mês, dos dias do período ÷ dias do mês
 function fatorMeses(P){let f=0,d=P.de;while(d<=P.ate){const fm=fimMes(d.slice(0,7)),ate=fm<P.ate?fm:P.ate;f+=(days(d,ate)+1)/+fm.slice(8);d=addDays(fm,1)}return f}
 const fmtMeses=f=>{const x=Math.round(f*100)/100;return x===1?"1 mês":x.toLocaleString("pt-BR")+" meses"};
-function seletorPeriodo(){const p=ui.per,lbl='class="f" style="flex-direction:row;align-items:center;gap:6px"';
-  return `<label ${lbl}>Período <select id="perTipo" style="width:auto"><option value="mes" ${p.tipo!=="periodo"?"selected":""}>Mês</option><option value="periodo" ${p.tipo==="periodo"?"selected":""}>Escolher datas</option></select></label>${p.tipo==="periodo"?`<label ${lbl}>de <input type="date" id="perDe" value="${p.de||""}" style="width:auto"></label><label ${lbl}>até <input type="date" id="perAte" value="${p.ate||""}" style="width:auto"></label>`:`<input type="month" id="perMes" value="${p.mes}" style="width:auto">`}<span class="row" style="gap:6px">${[["mesAtual","Este mês"],["mesPassado","Mês passado"],["ano","Este ano"]].map(([k,l])=>`<button class="sm" data-act="perAtalho" data-v="${k}">${l}</button>`).join("")}</span>`}
+function seletorPeriodo(k="per",tudo=false){const p=ui[k],dk=`data-k="${k}"`,lbl='class="f" style="flex-direction:row;align-items:center;gap:6px"';
+  return `<label ${lbl}>Período <select id="perTipo" ${dk} style="width:auto">${tudo?`<option value="tudo" ${p.tipo==="tudo"?"selected":""}>Tudo</option>`:""}<option value="mes" ${p.tipo==="mes"||(!tudo&&p.tipo==="tudo")?"selected":""}>Mês</option><option value="periodo" ${p.tipo==="periodo"?"selected":""}>Escolher datas</option></select></label>${p.tipo==="periodo"?`<label ${lbl}>de <input type="date" id="perDe" ${dk} value="${p.de||""}" style="width:auto"></label><label ${lbl}>até <input type="date" id="perAte" ${dk} value="${p.ate||""}" style="width:auto"></label>`:p.tipo==="tudo"?"":`<input type="month" id="perMes" ${dk} value="${p.mes}" style="width:auto">`}<span class="row" style="gap:6px">${[["mesAtual","Este mês"],["mesPassado","Mês passado"],["ano","Este ano"]].map(([v,l])=>`<button class="sm" data-act="perAtalho" ${dk} data-v="${v}">${l}</button>`).join("")}</span>`}
 const somaMulta=l=>soma(l,x=>x.tipo==="entrada"?x.multa:0); // multa e juros de atraso dentro dos recebimentos
 const saldoAte=(R,d)=>{const l=S.transacoes.filter(x=>daRota(x,R)&&(x.data||"")<=d);return r2((R==="todas"?+cfg("saldoInicial")||0:0)+somaTipo(l,"entrada")-somaTipo(l,"saida"))};
 const rotasComDados=(abas,temDados)=>Object.keys(abas).filter(k=>k!=="todas"&&(k!=="sem rota"||temDados(k)));
@@ -1409,7 +1419,9 @@ document.addEventListener("click",async e=>{
     case"novoLanc":formLanc();break;
     case"pdf":window.print();break;
     case"relDoCaixa":ui.relRota=ui.cxRota;ui.relTab="fechamento";location.hash="relatorios";break;
-    case"perAtalho":{const v=a.dataset.v,t=today();ui.per=v==="ano"?{tipo:"periodo",mes:ui.per.mes,de:t.slice(0,4)+"-01-01",ate:t.slice(0,4)+"-12-31"}:{...ui.per,tipo:"mes",mes:(v==="mesPassado"?addMonths(t.slice(0,7)+"-01",-1):t).slice(0,7)};render();break}
+    case"perAtalho":{const v=a.dataset.v,t=today(),k=a.dataset.k||"per";ui[k]=v==="ano"?{tipo:"periodo",mes:ui[k].mes,de:t.slice(0,4)+"-01-01",ate:t.slice(0,4)+"-12-31"}:{...ui[k],tipo:"mes",mes:(v==="mesPassado"?addMonths(t.slice(0,7)+"-01",-1):t).slice(0,7)};render();break}
+    case"atualizaDup":{const c=S.clientes.find(x=>x.id===id),dg=x=>String(x.cpf||"").replace(/D/g,""),d=c&&S.clientes.find(x=>x.id!==c.id&&x.status!=="pre"&&dg(x)===dg(c));if(!d)break;
+      const dif=difDup(c,d);confirmar(`Atualizar no cadastro de ${d.nome}: ${dif.map(([l,n])=>(l.startsWith("Chave")?"chave Pix":"telefone")+" "+n).join(" e ")}?`,async()=>{try{await upd("clientes",d.id,Object.fromEntries(dif.map(x=>[x[3],x[1]])));toast("Cadastro atualizado. Agora recuse o pré-cadastro repetido.")}catch(_){}},"Atualizar");break}
     case"aprovar":try{await upd("clientes",id,{status:"ativo"});toast("Cadastro aprovado");if($(".drawer"))verCliente(id)}catch(_){}break;
     case"recusar":confirmar("Recusar e excluir este pré-cadastro?",async()=>{try{await del("clientes",id);toast("Pré-cadastro excluído")}catch(_){}},"Recusar");break;
     case"bloquear":{const c=S.clientes.find(x=>x.id===id);try{await upd("clientes",id,{status:c.status==="bloqueado"?"ativo":"bloqueado"});setTimeout(()=>verCliente(id),300)}catch(_){}break}
@@ -1425,9 +1437,10 @@ document.addEventListener("input",e=>{
   const t=e.target;
   if(t.id==="cliQ"||t.id==="conQ"){ui[t.id]=t.value;ui.cliMax=ui.conMax=LOTE_LINHAS;focusId=t.id;focusPos=t.selectionStart;render();}
   // período do caixa e dos relatórios
-  if(t.id==="perMes"&&t.value){ui.per.mes=t.value;render()}
-  if(t.id==="perTipo"){if(t.value==="periodo"&&!(ui.per.de&&ui.per.ate)){const P=periodo();ui.per.de=P.de;ui.per.ate=P.ate}ui.per.tipo=t.value;render()}
-  if((t.id==="perDe"||t.id==="perAte")&&t.value){ui.per[t.id==="perDe"?"de":"ate"]=t.value;if(ui.per.de>ui.per.ate)toast("A data inicial passa da final: confira o período.");render()}
+  const pk=t.dataset?.k||"per",pp=ui[pk];
+  if(t.id==="perMes"&&t.value){pp.mes=t.value;render()}
+  if(t.id==="perTipo"){if(t.value==="periodo"&&!(pp.de&&pp.ate)){const P=pp.tipo==="tudo"?{de:pp.mes+"-01",ate:fimMes(pp.mes)}:periodo(pk);pp.de=P.de;pp.ate=P.ate}pp.tipo=t.value;render()}
+  if((t.id==="perDe"||t.id==="perAte")&&t.value){pp[t.id==="perDe"?"de":"ate"]=t.value;if(pp.de>pp.ate)toast("A data inicial passa da final: confira o período.");render()}
 });
 document.addEventListener("submit",async e=>{
   if(e.target.id!=="fCfg")return;e.preventDefault();const d=formData(e.target);
