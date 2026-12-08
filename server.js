@@ -77,7 +77,11 @@ app.use(express.json({ limit: "500kb" }));
 
 const assincrono = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 // As páginas levam o nonce desta resposta, então nunca são guardadas pelo navegador.
-const pagina = (res, nome) => res.set("Cache-Control", "no-store").type("html").send(PAGINAS[nome].replace(/<script(?=[\s>])/g, `<script nonce="${res.locals.nonce}"`));
+// Instalar na Tela de Início: abre em tela cheia, sem a barra do navegador. O pré-cadastro público fica de fora.
+const APP_HEAD = '<link rel="manifest" href="/assets/manifest.webmanifest"><link rel="apple-touch-icon" href="/assets/icone-180.png">'
+  + '<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">'
+  + '<meta name="apple-mobile-web-app-title" content="CrediControle"><meta name="theme-color" content="#1f7a52">';
+const pagina = (res, nome) => res.set("Cache-Control", "no-store").type("html").send((nome === "cadastro" ? PAGINAS[nome] : PAGINAS[nome].replace("</head>", APP_HEAD + "</head>")).replace(/<script(?=[\s>])/g, `<script nonce="${res.locals.nonce}"`));
 const cookieSessao = (res, u) => res.cookie("cc_sessao", criarToken(u), { httpOnly: true, sameSite: "lax", secure: PRODUCAO, maxAge: DURACAO_SESSAO, path: "/" });
 const audita = (req, dados) => db.auditar({ usuario: req.u, ip: req.ipCliente, ...dados }).catch(e => console.error("auditoria:", e));
 

@@ -70,6 +70,7 @@ try {
   await grava("contratos", "k4", parcela("c4", 300)); // sem celular
   await grava("contratos", "k5", saldo("c1", k.addDays(hoje, 5)));                        // fora dos dias configurados
   await grava("contratos", "k6", saldo("c1", amanha, { cancelado: true }));
+  await grava("contratos", "k9", saldo("c1", amanha, { perda: { em: hoje, motivo: "sumiu", capital: 1000 } })); // sumido: baixado como perda
   await grava("contratos", "k8", saldo("c1", amanha, { pendente: true }));                // aguardando o Pix: ainda não vale               // cancelado
   await grava("contratos", "k7", parcela("c1", 200, { quitada: true })); // já pago
 

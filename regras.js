@@ -38,12 +38,15 @@ export function proibido(u, op, col, antes, novo, opc = {}) {
     if (!opc.operadorRecebe) return baixa;
   }
   if (col === "contratos" && !antes && temPagamento(novo)) return baixa;
+  const perda = "Só o administrador dá baixa como perda ou tira um contrato da lista de sumidos.";
+  if (col === "contratos" && !antes && novo.perda) return perda;
   if (!antes) return null;
   if (col === "transacoes" || col === "avisos") return "Só o administrador altera um lançamento já gravado.";
   if (col === "contratos") {
     if (!!novo.pendente !== !!antes.pendente) return "Só o administrador confirma o Pix de um contrato.";
     if (!opc.operadorRecebe && pagamentos(novo) > pagamentos(antes)) return baixa;
     if (!!novo.cancelado !== !!antes.cancelado) return "Só o administrador cancela ou reativa contratos.";
+    if (!igual(antes.perda ?? null, novo.perda ?? null)) return perda;
     if (FIXOS_CONTRATO.some(k => !igual(antes[k], novo[k]))) return "Só o administrador altera valor, taxa ou datas de um contrato.";
     if (!igual(antes.comprovante, novo.comprovante)) return "O comprovante do Pix só muda pelo envio do arquivo.";
     const pagos = "Só o administrador estorna ou altera pagamentos já lançados.";

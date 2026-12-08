@@ -127,7 +127,7 @@ A resposta da tela é a mesma exista o e-mail ou não, para não revelar quem te
 
 - **Papéis:** o *operador* cadastra clientes, cria contratos, acrescenta pagamentos, renegocia vencimento e marca
   inadimplência. Só o *administrador* exclui, estorna, cancela contrato, muda valor, taxa ou datas de um contrato,
-  altera um pagamento ou lançamento de caixa já gravado, mexe em Configurações, gerencia usuários, vê a auditoria e
+  altera um pagamento ou lançamento de caixa já gravado, dá baixa como perda (ou desfaz), mexe em Configurações, gerencia usuários, vê a auditoria e
   baixa a cópia de segurança. O servidor recusa essas ações (regras em `regras.js`), não só a tela.
 - **Gravações juntas:** pagamento no contrato e lançamento no caixa entram na mesma transação (`/api/lote`): ou
   entram os dois, ou nenhum. O mesmo vale para criar contrato, estornar e excluir.
@@ -301,6 +301,19 @@ O script cria o usuário `volume@teste.local` e grava a senha em `login-volume.t
 - **Painel com filtros (dez/2026):** `ui.dRota` (abas de rota, só admin) e `ui.dPer` (período próprio, começa em "tudo";
   `periodo(k)` e `seletorPeriodo(k, tudo)` aceitam a chave do estado). O período só muda Total emprestado e Total recebido.
   No pré-cadastro repetido, `difDup` mostra chave Pix e telefone novos e "Atualizar no cadastro" grava no cliente aprovado.
+- **Sumidos / baixa como perda (dez/2026):** `contrato.perda = { em, motivo, por, capital, txs }` — `capital` é o capital em
+  aberto na baixa (`capPerda`: `capAberto` no parcelado; valor − capital pago no saldo devedor) e `txs` os ids das
+  transações do contrato que já existiam; o que entrar depois é "recuperado" (`depoisPerda`, `recDe`; a parte de capital,
+  `capTx`, reduz a perda). `statusC` devolve `perdido` ("Sumido") enquanto não quita; `abertas()` e `lembretes.js` pulam
+  contratos com `perda`, então saem de Inadimplentes, Cobranças, lembretes, Saldo a receber e Taxa de inadimplência.
+  `numsRel` traz `baixas/perdas` (pela data da baixa) e `recSum/recuperado/recCap`; o lucro de Resumo, Rentabilidade e
+  Comparativo é `lucroDe` = juros − despesas − perdas + capital recuperado. Nada vai para o caixa. "Voltar para
+  inadimplentes" grava `perda: null` e `inad`. Só o administrador muda `perda` (`regras.js`). Alerta vermelho de CPF
+  (`alertaSumido`) no Pré-cadastro e no Novo contrato.
+- **Abrir como app (dez/2026):** `/assets/manifest.webmanifest` (standalone) e ícones `icone-180/192/512.png`; o servidor
+  injeta as tags (`APP_HEAD`) em todas as páginas menos `/cadastro`. Cada gaveta/janela aberta empilha um
+  `history.pushState`: o voltar do celular fecha a de cima (`popstate` → `closeTop(true)`); fechar pelo botão desfaz o
+  estado empilhado (`ignoraVolta`). A sessão continua de 12 h (`DURACAO_SESSAO` em `auth.js`).
 - **Datas gravadas em UTC** (`criadoEm`, `fotoEm`, `comprovante.em`): mostre com `diaDe`/`horaDe` (horário de Brasília),
   nunca com `slice(0,10)`, que adianta um dia depois das 21h.
 - **Capital pela tabela do contrato (nov/2026):** o capital previsto de cada parcela segue a tabela Price (amortização

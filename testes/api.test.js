@@ -269,6 +269,12 @@ try {
   confere("operador não estorna o repasse", (await chama("PATCH", k4, { parcelas: [q1, q2] }, opc)).status === 403);
   confere("administrador estorna o repasse", (await chama("PATCH", k4, { parcelas: [q1, q2] }, adm)).status === 200);
   confere("operador não cancela contrato", (await chama("PATCH", k1, { cancelado: true }, opc)).status === 403);
+  const baixa = { perda: { em: "2026-02-11", motivo: "sumiu", por: "Adm", capital: 100, criadoEm: "2026-02-11T12:00:00.000Z" } };
+  confere("operador não dá baixa como perda", (await chama("PATCH", k1, baixa, opc)).status === 403);
+  confere("administrador dá baixa como perda", (await chama("PATCH", k1, baixa, adm)).status === 200);
+  confere("operador não tira da lista de sumidos", (await chama("PATCH", k1, { perda: null }, opc)).status === 403);
+  confere("operador ainda mexe no resto do contrato sumido", (await chama("PATCH", k1, { obs: "ligar de novo" }, opc)).status === 200);
+  confere("administrador volta o sumido para inadimplentes", (await chama("PATCH", k1, { perda: null }, adm)).status === 200);
   confere("operador não exclui contrato", (await chama("DELETE", k1, null, opc)).status === 403);
   confere("operador lança no caixa", (await chama("PUT", "/api/doc/transacoes/t9", { tipo: "entrada", valor: 10, data: "2026-02-10", contratoId: "k1", clienteId: "cx" }, opc)).status === 200);
   confere("operador não altera lançamento já gravado", (await chama("PUT", "/api/doc/transacoes/t9", { tipo: "entrada", valor: 9999, data: "2026-02-10", contratoId: "k1", clienteId: "cx" }, opc)).status === 403);
