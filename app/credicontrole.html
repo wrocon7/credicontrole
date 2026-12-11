@@ -123,11 +123,16 @@ td.dest{background:var(--accent-soft)}td.dest b{font-size:15px}
   button.sm,.btn.sm{padding:8px 12px}
   .tbl table,.tbl tbody,.tbl tr,.tbl td{display:block;width:100%}
   .tbl thead{display:none}
-  .tbl tr{padding:10px 14px;border-bottom:1px solid var(--line)}
-  .tbl tr:last-child{border-bottom:0}
+  /* cada linha vira um cartão separado, com o primeiro campo (o nome) numa faixa de título */
+  .tbl{background:var(--bg);padding:10px;border-radius:inherit}
+  .tbl tr{padding:10px 14px;margin-bottom:10px;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 1px 2px rgba(0,0,0,.05);overflow:hidden}
+  .tbl tr:last-child{margin-bottom:0}
+  .tbl tr.grp{background:transparent;border:0;box-shadow:none;padding:4px 4px 0;margin-bottom:6px}
+  .tbl tr.grp td{background:transparent!important;padding:0}
   .tbl td{display:flex;justify-content:space-between;align-items:center;gap:12px;border:0;padding:3px 0;text-align:right;white-space:normal}
   .tbl td::before{content:attr(data-l);font-family:var(--f-body);font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:600;text-align:left;flex:none}
   .tbl td:first-child{font-size:15px;text-align:left}
+  .tbl tbody tr:not(.grp) td:first-child{margin:-10px -14px 8px;padding:10px 14px;width:calc(100% + 28px);background:var(--surface-2);border-bottom:1px solid var(--line)}
   .tbl td:first-child::before{display:none}
   .tbl td:not([data-l]){justify-content:flex-end}
   .tbl td.dest{margin:4px -14px;padding:7px 14px;width:calc(100% + 28px)}
@@ -496,7 +501,7 @@ const short=v=>v>=1e6?"R$ "+(v/1e6).toLocaleString("pt-BR",{maximumFractionDigit
 /* ---------- views ---------- */
 const TITLES={dashboard:"Painel",precadastro:"Pré-cadastro",clientes:"Clientes",geral:"Clientes geral",contratos:"Contratos",inadimplentes:"Inadimplentes",cobrancas:"Cobranças",caixa:"Caixa e transações",relatorios:"Relatórios",ajustes:"Configurações"};
 const LOTE_LINHAS=200; // listas longas mostram as primeiras linhas e um botão "mostrar mais": desenhar milhares trava a tela
-const ui={dRota:"todas",dPer:{tipo:"tudo",mes:today().slice(0,7),de:"",ate:""},cliQ:"",geralQ:"",geralMax:LOTE_LINHAS,cliSt:"todos",conQ:"",conSt:"todos",conRota:"todas",cobTab:"lembretes",inadTab:"inad",cliRota:"",cxRota:"todas",relRota:"todas",relTab:"resumo",per:{tipo:"mes",mes:today().slice(0,7),de:"",ate:""},cliMax:LOTE_LINHAS,conMax:LOTE_LINHAS};
+const ui={dRota:"todas",dPer:{tipo:"tudo",mes:today().slice(0,7),de:"",ate:""},cobRota:"todas",cliQ:"",geralQ:"",geralMax:LOTE_LINHAS,cliSt:"todos",conQ:"",conSt:"todos",conRota:"todas",cobTab:"lembretes",inadTab:"inad",cliRota:"",cxRota:"todas",relRota:"todas",relTab:"resumo",per:{tipo:"mes",mes:today().slice(0,7),de:"",ate:""},cliMax:LOTE_LINHAS,conMax:LOTE_LINHAS};
 function corta(list,chave){
   const tot=list.length,lim=ui[chave];
   return {vis:tot>lim?list.slice(0,lim):list,resto:tot>lim?`<div class="empty" style="padding:14px 20px">Mostrando ${lim} de ${tot}. <button class="sm" data-act="mais" data-k="${chave}">Mostrar mais ${LOTE_LINHAS}</button> Ou refine a busca.</div>`:""};
@@ -678,10 +683,10 @@ VIEWS.contratos=()=>{
 };
 function viewSumidos(){
   const l=S.contratos.filter(c=>statusC(c)==="perdido").map(c=>{const r=recDe(c);return {c,cl:cli(c.clienteId),rec:soma(r,x=>x.valor),recCap:soma(r,capTx),dias:Math.max(0,days(c.perda.em,today()))}}).sort((a,b)=>b.c.perda.em.localeCompare(a.c.perda.em));
-  const nota=`<p class="muted" style="margin-top:0">Contratos que o administrador baixou como perda. Não entram na cobrança, no saldo a receber nem na taxa de inadimplência; a perda conta na Rentabilidade do mês da baixa. Pagamento que chegar depois conta como recuperado.</p>`;
+  const nota=`<p class="muted" style="margin-top:0">Contratos que o administrador baixou como perda. Não entram na cobrança, no saldo a receber nem na taxa de inadimplência; a perda conta na Rentabilidade do mês da baixa. Pagamento que chegar depois conta como recuperado e entra todo no lucro do mês em que chegar.</p>`;
   if(!l.length)return nota+`<section class="panel"><div class="empty"><b>Nenhum cliente sumido</b>Para baixar um contrato atrasado como perda, abra o contrato e use “Dar baixa como perda” (só o administrador).</div></section>`;
   const perda=soma(l,x=>x.c.perda.capital),rec=soma(l,x=>x.rec);
-  return nota+`<div class="kpis">${kpi("Clientes sumidos",new Set(l.map(x=>x.c.clienteId)).size,l.length+" contrato"+(l.length>1?"s":""))}${kpi("Valor perdido",money(perda),"capital em aberto na baixa","bad")}${kpi("Recuperado depois",money(rec),"pagamentos após a baixa",rec?"ok":"")}${kpi("Perda líquida",money(Math.max(0,perda-soma(l,x=>x.recCap))),"perdido − capital recuperado")}</div>
+  return nota+`<div class="kpis">${kpi("Clientes sumidos",new Set(l.map(x=>x.c.clienteId)).size,l.length+" contrato"+(l.length>1?"s":""))}${kpi("Valor perdido",money(perda),"capital em aberto na baixa","bad")}${kpi("Recuperado depois",money(rec),"pagamentos após a baixa",rec?"ok":"")}${(v=>kpi("Resultado",money(v),"recuperado − perdido",v<0?"bad":v>0?"ok":""))(r2(rec-perda))}</div>
   <section class="panel"><div class="tbl"><table><thead><tr><th>Cliente</th><th>Rota</th><th>Telefone</th><th>Baixa em</th><th class="num">Dias</th><th class="num">Valor perdido</th><th class="num">Recuperado</th><th>Motivo</th><th></th></tr></thead><tbody>${l.map(x=>{const tel=telWa(x.cl.telefone);return `<tr><td><b>${esc(x.cl.nome)}</b>${ex(x.c)}</td><td>${esc(rotaDoc(x.c)||"—")}</td><td>${esc(x.cl.telefone||"—")}</td><td>${fdate(x.c.perda.em)}${x.c.perda.por?`<div class="muted" style="font-size:12px">por ${esc(x.c.perda.por)}</div>`:""}</td><td class="num">${x.dias}</td><td class="num" style="color:var(--bad)">${money(x.c.perda.capital)}</td><td class="num" style="color:var(${x.rec?"--ok":"--fg"})">${money(x.rec)}</td><td style="white-space:normal;min-width:160px">${esc(x.c.perda.motivo||"—")}</td><td><div class="row"><button class="sm pri" data-act="verContrato" data-id="${x.c.id}">Abrir</button>${tel?`<a class="btn sm" href="https://wa.me/${tel}" target="_blank" rel="noopener">WhatsApp</a>`:""}</div></td></tr>`}).join("")}</tbody></table></div></section>`;
 }
 VIEWS.inadimplentes=()=>{
@@ -712,8 +717,8 @@ function lembretesHoje(){
 }
 const textoLembrete=x=>cfg("msg").replace(/\{nome\}/g,(x.cl.nome||"").split(" ")[0]).replace(/\{parcela\}/g,isSaldo(x.c)?"única":`${x.p.n}/${x.c.parcelas.length}`).replace(/\{valor\}/g,money(x.e.devido)).replace(/\{vencimento\}/g,fdate(x.p.venc)).replace(/\{atraso\}/g,x.e.atraso+" dias");
 const quandoVence=f=>f>1?`em ${f} dias`:f===1?"amanhã":f===0?"hoje":`${-f} dia${f<-1?"s":""} de atraso`;
-function viewLembretes(){
-  const l=lembretesHoje(),feitos=l.filter(x=>x.situacao==="avisado").length;
+function viewLembretes(R="todas"){
+  const l=lembretesHoje().filter(x=>daRota(x.c,R)),feitos=l.filter(x=>x.situacao==="avisado").length;
   const acao=x=>{const link=`https://wa.me/${x.tel}?text=${encodeURIComponent(textoLembrete(x))}`;
     if(x.situacao==="avisado")return `<span class="pill ok">Avisado</span> <span class="muted">${esc(x.aviso.por||"")} ${new Date(x.aviso.quando).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})}</span> <a class="btn sm" href="${link}" target="_blank" rel="noopener">Abrir de novo</a>`;
     if(x.situacao==="recusa")return '<span class="pill">Não quer receber</span>';
@@ -723,9 +728,11 @@ function viewLembretes(){
   <section class="panel">${l.length?`<div class="tbl"><table><thead><tr><th>Cliente</th><th>Vencimento</th><th>Telefone</th><th class="num">Valor</th><th></th></tr></thead><tbody>${l.map(x=>`<tr><td><b>${esc(x.cl.nome)}</b>${ex(x.c)}</td><td>${fdate(x.p.venc)} <span class="muted">${quandoVence(x.falta)}</span></td><td>${esc(x.cl.telefone||"—")}</td><td class="num">${money(x.e.devido)}</td><td><div class="row">${acao(x)}</div></td></tr>`).join("")}</tbody></table></div>`:`<div class="empty"><b>Ninguém para avisar hoje</b>Aparecem aqui os vencimentos de ${diasLemb().map(quandoVence).join(" e ")}.</div>`}</section>`;
 }
 VIEWS.cobrancas=()=>{
-  const t=today(),ab=abertas();
-  const abas=tabs("cobTab",{lembretes:"Lembretes de hoje",hoje:"Vencem hoje",semana:"Próximos 7 dias",mes:"Restante do mês",atrasadas:"Atrasadas"});
-  if(ui.cobTab==="lembretes")return `<div class="toolbar"><div class="tabs">${abas}</div></div>${viewLembretes()}`;
+  // rota: só o administrador escolhe (o operador já recebe só a dele); vale para todas as abas
+  const adm=souAdmin(),ar=adm?abasRota():null;if(adm&&!ar[ui.cobRota])ui.cobRota="todas";
+  const R=adm?ui.cobRota:"todas",t=today(),ab=abertas().filter(x=>daRota(x.c,R));
+  const abas=tabs("cobTab",{lembretes:"Lembretes de hoje",hoje:"Vencem hoje",semana:"Próximos 7 dias",mes:"Restante do mês",atrasadas:"Atrasadas"})+"</div>"+(adm?`<div class="tabs" style="flex-basis:100%">${tabs("cobRota",ar)}`:"<div>");
+  if(ui.cobTab==="lembretes")return `<div class="toolbar"><div class="tabs">${abas}</div></div>${viewLembretes(R)}`;
   const f={hoje:x=>x.p.venc===t,semana:x=>x.p.venc>=t&&x.p.venc<=addDays(t,7),mes:x=>x.p.venc>=t&&x.p.venc.slice(0,7)===t.slice(0,7),atrasadas:x=>x.e.atraso>0};
   const l=ab.filter(f[ui.cobTab]).sort((a,b)=>a.p.venc.localeCompare(b.p.venc));
   const tot=l.reduce((a,x)=>a+x.e.devido,0);
@@ -834,7 +841,7 @@ RELV.fechamento=(R,P,abas)=>{
   ${porRota.length?painel("Fechamento por rota",P.nome,tabela(["Rota","#Saldo anterior","#Entradas","#Multas (nas entradas)","#Saídas","#Resultado","#Saldo final"],porRota,"")):""}
   ${(l=>painel("Multas e juros de atraso recebidos",money(somaMulta(l)),tabela(["Data","Cliente","Rota","Forma","#Recebido","#Multa e atraso"],l.map(x=>`<tr><td>${fdate(x.data)}</td><td><b>${esc(cli(x.clienteId).nome)}</b></td><td>${esc(rotaDoc(x)||"—")}</td><td>${esc(x.forma||"—")}</td><td class="num">${money(x.valor)}</td><td class="num"><b>${money(x.multa)}</b></td></tr>`),"Nenhuma multa recebida no período.",`<tr><td><b>Total</b></td><td></td><td></td><td></td><td></td><td class="num"><b>${money(somaMulta(l))}</b></td></tr>`)))(tx.filter(x=>x.tipo==="entrada"&&x.multa>0).sort((a,b)=>a.data.localeCompare(b.data)))}
   ${painel("Por forma de pagamento",P.nome,tabela(["Forma","#Lançamentos","#Entradas","#Saídas","#Resultado"],formas.map(f=>`<tr><td>${esc(f.k)}</td><td class="num">${f.n}</td><td class="num" style="color:var(--ok)">${money(f.e)}</td><td class="num" style="color:var(--bad)">${money(f.s)}</td><td class="num"><b>${money(f.e-f.s)}</b></td></tr>`),"Nada no período."))}
-  ${(n=>n.baixas.length||n.recSum.length?`<div class="kpis">${kpi("Perdas (sumidos)",money(n.perdas),n.baixas.length+" baixa"+(n.baixas.length===1?"":"s")+" · fora do caixa",n.perdas?"bad":"")}${kpi("Recuperado dos sumidos",money(n.recuperado),"já está nas entradas acima",n.recuperado?"ok":"")}</div>${painelPerdas(n,P)}`:"")(numsRel(R,P))}
+  ${(n=>n.baixas.length||n.recSum.length?`<div class="kpis">${kpi("Perdas (sumidos)",money(n.perdas),n.baixas.length+" baixa"+(n.baixas.length===1?"":"s")+" · fora do caixa",n.perdas?"bad":"")}${kpi("Recuperado dos sumidos",money(n.recuperado),"já está nas entradas acima · entra todo no lucro",n.recuperado?"ok":"")}</div>${painelPerdas(n,P)}`:"")(numsRel(R,P))}
   ${painel("Movimento por dia","só os dias com lançamento",tabela(["Dia","#Lançamentos","#Entradas","#Saídas","#Resultado do dia","#Saldo acumulado"],dias.map(d=>{acc=r2(acc+d.e-d.s);return `<tr><td>${fdate(d.k)}</td><td class="num">${d.n}</td><td class="num" style="color:var(--ok)">${money(d.e)}</td><td class="num" style="color:var(--bad)">${money(d.s)}</td><td class="num">${money(d.e-d.s)}</td><td class="num"><b>${money(acc)}</b></td></tr>`}),"Nada no período."))}`;
 };
 RELV.metas=(R,P,abas)=>{
@@ -869,14 +876,14 @@ RELV.carteira=(R,P,abas)=>{
   ${painel("Maiores saldos","os 15 contratos com mais saldo a receber",tabela(["Cliente","Rota","Modalidade","Vencimento","#Atraso","#Saldo hoje"],top.map(x=>`<tr class="click" data-act="verContrato" data-id="${x.c.id}"><td>${esc(cli(x.c.clienteId).nome)}</td><td>${esc(rotaDoc(x.c)||"—")}</td><td>${esc(MOD[x.c.modalidade]||"—")}</td><td>${fdate(isSaldo(x.c)?x.c.vencimento:(x.c.parcelas||[]).find(p=>!quitadaP(p))?.venc)}</td><td class="num" style="color:var(${x.a?"--bad":"--fg"})">${x.a?x.a+" dias":"em dia"}</td><td class="num"><b>${money(x.s)}</b></td></tr>`),"Nenhum contrato ativo."))}`;
 };
 // baixas como perda e recebimentos de sumidos no período (Rentabilidade e Fechamento)
-const painelPerdas=(n,P)=>n.baixas.length||n.recSum.length?painel("Sumidos: perdas e recuperados",P.nome+" · não mexe no caixa",tabela(["Data","Cliente","Rota","Movimento","#Valor"],[...n.baixas.map(c=>({d:c.perda.em,h:`<tr class="click" data-act="verContrato" data-id="${c.id}"><td>${fdate(c.perda.em)}</td><td><b>${esc(cli(c.clienteId).nome)}</b></td><td>${esc(rotaDoc(c)||"—")}</td><td>Baixa como perda${c.perda.motivo?`<div class="muted" style="font-size:12px;white-space:normal">${esc(c.perda.motivo)}</div>`:""}</td><td class="num" style="color:var(--bad)">− ${money(c.perda.capital)}</td></tr>`})),...n.recSum.map(x=>({d:x.data,h:`<tr><td>${fdate(x.data)}</td><td><b>${esc(cli(x.clienteId).nome)}</b></td><td>${esc(rotaDoc(x)||"—")}</td><td>Recuperado (pagamento depois da baixa)<div class="muted" style="font-size:12px">capital ${money(capTx(x))}</div></td><td class="num" style="color:var(--ok)">+ ${money(x.valor)}</td></tr>`}))].sort((a,b)=>a.d.localeCompare(b.d)).map(o=>o.h),"",`<tr><td><b>Perda líquida</b></td><td></td><td></td><td></td><td class="num"><b>${money(r2(n.perdas-n.recCap))}</b></td></tr>`)):"";
+const painelPerdas=(n,P)=>n.baixas.length||n.recSum.length?painel("Sumidos: perdas e recuperados",P.nome+" · não mexe no caixa",tabela(["Data","Cliente","Rota","Movimento","#Valor"],[...n.baixas.map(c=>({d:c.perda.em,h:`<tr class="click" data-act="verContrato" data-id="${c.id}"><td>${fdate(c.perda.em)}</td><td><b>${esc(cli(c.clienteId).nome)}</b></td><td>${esc(rotaDoc(c)||"—")}</td><td>Baixa como perda${c.perda.motivo?`<div class="muted" style="font-size:12px;white-space:normal">${esc(c.perda.motivo)}</div>`:""}</td><td class="num" style="color:var(--bad)">− ${money(c.perda.capital)}</td></tr>`})),...n.recSum.map(x=>({d:x.data,h:`<tr><td>${fdate(x.data)}</td><td><b>${esc(cli(x.clienteId).nome)}</b></td><td>${esc(rotaDoc(x)||"—")}</td><td>Recuperado (pagamento depois da baixa)<div class="muted" style="font-size:12px">entra todo no lucro do mês</div></td><td class="num" style="color:var(--ok)">+ ${money(x.valor)}</td></tr>`}))].sort((a,b)=>a.d.localeCompare(b.d)).map(o=>o.h),"",`<tr><td><b>Resultado dos sumidos</b></td><td></td><td></td><td></td><td class="num"><b>${money(r2(n.recuperado-n.perdas))}</b></td></tr>`)):"";
 RELV.rentabilidade=(R,P,abas)=>{const n=numsRel(R,P),lucro=lucroDe(n);
   const linha=(nome,x,act="")=>{const l=lucroDe(x);return `<tr${act}><td><b>${esc(nome)}</b></td><td class="num">${money(x.vendas)}</td><td class="num">${x.novos.length}</td><td class="num">${x.vendas?(x.taxaMedia).toLocaleString("pt-BR",{maximumFractionDigits:2})+"%":"—"}</td><td class="num" style="color:var(--ok)">${money(x.jurosTot)}</td><td class="num">${money(x.descontos)}</td><td class="num" style="color:var(--bad)">${money(x.desp)}</td><td class="num" style="color:var(${x.perdas?"--bad":"--fg"})">${money(r2(x.perdas-x.recCap))}</td><td class="num"><b style="color:var(${l<0?"--bad":"--fg"})">${money(l)}</b></td><td class="num">${money(x.capitalTot)}</td></tr>`};
   const porRota=R==="todas"?rotasComDados(abas,k=>S.contratos.some(c=>daRota(c,k))||S.transacoes.some(x=>daRota(x,k))).map(k=>linha(abas[k],numsRel(k,P),` class="click" data-act="tab" data-k="relRota" data-v="${esc(k)}"`)):[];
   const mods=Object.entries(MOD).map(([k,nm])=>{const l=n.novos.filter(c=>c.modalidade===k),v=soma(l,c=>c.valor);return {nm,n:l.length,v,t:v?soma(l,c=>c.valor*c.taxa)/v:0}}).filter(x=>x.n);
   return `<div class="kpis">${kpi("Emprestado",money(n.vendas),n.novos.length+" contratos · ticket médio "+money(n.novos.length?n.vendas/n.novos.length:0))}${kpi("Taxa média",n.vendas?n.taxaMedia.toLocaleString("pt-BR",{maximumFractionDigits:2})+"%":"—","ponderada pelo valor emprestado")}${kpi("Juros recebidos",money(n.jurosTot),n.jurosParc?"inclui "+money(n.jurosParc)+" de juros nas parcelas":"pagamentos de juros")}${kpi("Lucro do período",money(lucro),"juros recebidos − despesas − perdas",lucro<0?"bad":"")}</div>
   <div class="kpis">${kpi("Capital recuperado",money(n.capitalTot),"capital devolvido pelos clientes")}${kpi("Capital novo na rua",money(n.vendas-n.capitalTot),"emprestado − capital recuperado",n.vendas-n.capitalTot<0?"":"")}${kpi("Descontos concedidos",money(n.descontos),"juros perdoados na baixa")}${kpi("Despesas",money(n.desp),"lançamentos fora de contrato")}</div>
-  <div class="kpis">${kpi("Perdas (sumidos)",money(n.perdas),n.baixas.length+" baixa"+(n.baixas.length===1?"":"s")+" como perda no período",n.perdas?"bad":"")}${kpi("Recuperado dos sumidos",money(n.recuperado),"capital "+money(n.recCap)+" · reduz a perda",n.recuperado?"ok":"")}${kpi("Perda líquida",money(r2(n.perdas-n.recCap)),"perdas − capital recuperado")}</div>
+  <div class="kpis">${kpi("Perdas (sumidos)",money(n.perdas),n.baixas.length+" baixa"+(n.baixas.length===1?"":"s")+" como perda no período",n.perdas?"bad":"")}${kpi("Recuperado dos sumidos",money(n.recuperado),"entra todo no lucro do mês em que chegou",n.recuperado?"ok":"")}${(v=>kpi("Resultado dos sumidos",money(v),"recuperado − perdas · já está no lucro",v<0?"bad":v>0?"ok":""))(r2(n.recuperado-n.perdas))}</div>
   ${painel(R==="todas"?"Por rota":"Resumo da rota",P.nome,tabela(["Rota","#Emprestado","#Contratos","#Taxa média","#Juros recebidos","#Descontos","#Despesas","#Perdas","#Lucro","#Capital recuperado"],porRota.length?porRota:[linha(abas[R],n)],"",porRota.length?linha("Total",n):""))}
   ${painel("Vendas por modalidade",P.nome,tabela(["Modalidade","#Contratos","#Emprestado","#Taxa média"],mods.map(m=>`<tr><td>${esc(m.nm)}</td><td class="num">${m.n}</td><td class="num">${money(m.v)}</td><td class="num">${m.t.toLocaleString("pt-BR",{maximumFractionDigits:2})}%</td></tr>`),"Nenhum contrato novo neste período."))}
   ${painelPerdas(n,P)}
@@ -1396,7 +1403,7 @@ function estornarSaldo(cid){
 }
 function formBaixaPerda(cid){
   const c=S.contratos.find(x=>x.id===cid);if(!c)return;const cap=capPerda(c);
-  openModal(`<h3>Dar baixa como perda</h3><div class="muted">${esc(cli(c.clienteId).nome)} vai para a lista de Sumidos, em Inadimplentes. O contrato sai da cobrança, do saldo a receber e da taxa de inadimplência, e a perda de <b>${money(cap)}</b> (o capital em aberto) entra na Rentabilidade do mês da baixa. Nada é lançado no caixa. Se o cliente pagar depois, o valor conta como recuperado.</div>
+  openModal(`<h3>Dar baixa como perda</h3><div class="muted">${esc(cli(c.clienteId).nome)} vai para a lista de Sumidos, em Inadimplentes. O contrato sai da cobrança, do saldo a receber e da taxa de inadimplência, e a perda de <b>${money(cap)}</b> (o capital em aberto) entra na Rentabilidade do mês da baixa. Nada é lançado no caixa. Se o cliente pagar depois, o valor conta como recuperado e entra todo no lucro do mês em que chegar.</div>
   <form id="fPerda" class="form"><label class="f">Data da baixa<input name="em" type="date" required value="${today()}" max="${today()}"></label>
   <label class="f full">Motivo<textarea name="motivo" required placeholder="Ex.: mudou de cidade, não atende desde março" style="min-height:60px"></textarea></label>
   <div class="row end full"><button type="button" data-act="close">Cancelar</button><button class="danger" type="submit">Dar baixa como perda</button></div></form>`);

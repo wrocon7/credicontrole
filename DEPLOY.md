@@ -302,6 +302,11 @@ O script cria o usuário `volume@teste.local` e grava a senha em `login-volume.t
   HTML) com a chave `pixEmpresa`. O administrador edita antes de enviar.
 - **Chave Pix por rota (dez/2026):** `config/geral.pixRotas` = `{ rota: chave }`; `pixDaRota(c)` usa a da rota do contrato
   (`rotaDoc`) e, vazia, a `pixEmpresa`. É o que entra em `{pixempresa}` no resumo.
+- **Cobranças por rota, cartões no celular e recuperado dos sumidos (dez/2026):** Cobranças ganhou abas de rota só para o
+  administrador (`ui.cobRota`, filtra `abertas()` e `viewLembretes(R)`). No celular (≤760px) cada linha de `.tbl` vira um
+  cartão separado, com o primeiro campo numa faixa de título; linhas `.grp` ficam como rótulo. O lucro já somava o
+  recuperado inteiro no mês do pagamento (juros em `jurosTot` + `recCap`); só os textos mudaram: "Resultado dos sumidos"
+  = recuperado − perdas, no lugar de "Perda líquida" = perdas − capital recuperado.
 - **Comprovante junto com a mensagem (dez/2026):** o resumo e o "Enviar ao cliente" terminam com um link público assinado,
   `/comprovante/:id/:vence/:assinatura` (HMAC com `SESSION_SECRET`, 30 dias, 150 pedidos por IP a cada 15 min). Trocar ou apagar o
   comprovante, ou trocar o `SESSION_SECRET`, derruba os links. No celular, `navigator.share` manda o arquivo sem o link; no
