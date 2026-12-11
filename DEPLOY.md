@@ -300,6 +300,8 @@ O script cria o usuário `volume@teste.local` e grava a senha em `login-volume.t
   **não** inclui os comprovantes, como as fotos. Clientes ganham `chavePix` (opcional, também no pré-cadastro público).
 - **Resumo do contrato (dez/2026):** "Enviar resumo" monta o texto de `config/geral.msgResumo` (vazio = `MSG_RESUMO` no
   HTML) com a chave `pixEmpresa`. O administrador edita antes de enviar.
+- **Chave Pix por rota (dez/2026):** `config/geral.pixRotas` = `{ rota: chave }`; `pixDaRota(c)` usa a da rota do contrato
+  (`rotaDoc`) e, vazia, a `pixEmpresa`. É o que entra em `{pixempresa}` no resumo.
 - **Comprovante junto com a mensagem (dez/2026):** o resumo e o "Enviar ao cliente" terminam com um link público assinado,
   `/comprovante/:id/:vence/:assinatura` (HMAC com `SESSION_SECRET`, 30 dias, 150 pedidos por IP a cada 15 min). Trocar ou apagar o
   comprovante, ou trocar o `SESSION_SECRET`, derruba os links. No celular, `navigator.share` manda o arquivo sem o link; no

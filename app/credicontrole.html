@@ -259,6 +259,8 @@ Você está pegando dinheiro emprestado À JUROS.
 
 Em caso de atraso, independente do motivo, será cobrado uma multa de R$ 50 + juros diários. Então antes de fechar o acordo, combine a data correta que você vai ter o dinheiro.`;
 const pixEmpresa=()=>String(cfg("pixEmpresa")??PIX_EMPRESA).trim();
+// chave Pix para o cliente pagar: a da rota do contrato (Configurações → Chave Pix por rota); sem ela, a padrão da empresa
+const pixDaRota=c=>String((cfg("pixRotas")||{})[rotaDoc(c)]||"").trim()||pixEmpresa();
 
 /* ---------- cálculo ---------- */
 /* calculo:inicio — o servidor (calculo.js) usa este trecho nos lembretes do WhatsApp; aqui dentro, só r2, as funções de data, cfg e today */
@@ -903,7 +905,8 @@ VIEWS.ajustes=()=>`${pedeZapEstado()}<section class="panel"><header><h2>Configur
   <h3 class="full" style="margin:0">Dados da empresa</h3>
   <label class="f full">Nome exibido no sistema<input name="nome" id="cfgNome" value="${esc(cfg("nome"))}" required></label>
   <label class="f full">Nome da empresa no formulário público de pré-cadastro<input name="empresaPublica" id="cfgEmpresa" value="${esc(cfg("empresaPublica")||"")}" placeholder="Quem recebe os dados (obrigatório pela LGPD)"></label>
-  <label class="f full">Chave Pix padrão da empresa<input name="pixEmpresa" maxlength="140" autocomplete="off" value="${esc(pixEmpresa())}" placeholder="CNPJ, telefone, e-mail ou chave aleatória"><span class="muted" style="font-weight:400">É a chave que o cliente usa para pagar. Vai no resumo do contrato, em todas as rotas.</span></label>
+  <label class="f full">Chave Pix padrão da empresa<input name="pixEmpresa" maxlength="140" autocomplete="off" value="${esc(pixEmpresa())}" placeholder="CNPJ, telefone, e-mail ou chave aleatória"><span class="muted" style="font-weight:400">É a chave que o cliente usa para pagar. Vai no resumo do contrato das rotas que não têm chave própria (abaixo).</span></label>
+  ${rotas().length?`<div class="f full"><span>Chave Pix por rota</span><div class="tbl"><table><thead><tr><th>Rota</th><th>Chave Pix para o cliente pagar</th></tr></thead><tbody>${rotas().map(r=>`<tr><td><b>${esc(r)}</b></td><td><input data-pix="${esc(r)}" maxlength="140" autocomplete="off" value="${esc((cfg("pixRotas")||{})[r]||"")}" placeholder="vazio: usa a chave padrão"></td></tr>`).join("")}</tbody></table></div><span class="muted" style="font-weight:400">Vai no resumo do contrato, no lugar de {pixempresa}, conforme a rota do contrato.</span></div>`:""}
   <h3 class="full" style="margin:8px 0 0">Padrões da carteira</h3>
   <label class="f">Taxa de juros padrão (% por período)<input name="taxa" id="cfgTaxa" type="number" step="0.01" min="0" value="${cfg("taxa")}"></label>
   <label class="f">Saldo inicial do caixa (R$)<input name="saldoInicial" id="cfgSaldo" type="number" step="0.01" value="${cfg("saldoInicial")}"></label>
@@ -1198,7 +1201,7 @@ function textoResumo(c){
   const longo=ps.length>1&&days(ps[0].venc,ps.at(-1).venc)>330,dia=s=>longo?fdate(s):fdate(s).slice(0,5);
   const v={nome:cl.nome||"",valor:R(c.valor),pix:cl.chavePix||"(me informe a sua chave Pix)",opcao:ps.length>1?"Parcelado":"Pagamento único",
     parcelas:ps.map((p,i)=>`${R(p.valor)} ${ps.length>1?`${i+1}ª Parcela `:""}DIA ${dia(p.venc)}`).join("\n"),
-    total:R(ps.reduce((a,p)=>a+p.valor,0)),pixempresa:pixEmpresa()};
+    total:R(ps.reduce((a,p)=>a+p.valor,0)),pixempresa:pixDaRota(c)};
   return (String(cfg("msgResumo")||"").trim()||MSG_RESUMO).replace(/\{(\w+)\}/g,(m,k)=>v[k]??m);
 }
 // O administrador pode mudar o texto antes de mandar (vale só para este envio); o operador manda o padrão.
@@ -1207,7 +1210,7 @@ async function enviarResumo(cid){
   const lk=c.comprovante?await linkComp(c):null,cl=cli(c.clienteId),adm=souAdmin(),txt=textoResumo(c)+(lk?lk.linha:""),atual=()=>adm?$("#resTxt").value:txt;
   const tel=String(cl.telefone||"").replace(/\D/g,""),full=tel.length>=10&&tel.length<=11?"55"+tel:tel,link=()=>`https://wa.me/${full}?text=${encodeURIComponent(atual())}`,ev=lk?envioComp(c,full,atual,lk):null;
   openModal(`<h3>Enviar resumo · ${esc(cl.nome)}</h3><div class="muted">${esc(cl.telefone||"sem telefone")}${adm?" · pode mudar o texto antes de enviar":""}</div>
-  ${pixEmpresa()?"":`<div class="banner" style="margin:0">A chave Pix para pagamento está vazia em Configurações.</div>`}
+  ${pixDaRota(c)?"":`<div class="banner" style="margin:0">A chave Pix para pagamento está vazia em Configurações.</div>`}
   ${adm?`<textarea id="resTxt" aria-label="Mensagem do resumo" style="min-height:min(380px,45vh);font-size:13px">${esc(txt)}</textarea>`:`<div class="msgbox" id="resTxt" style="overflow-wrap:anywhere">${esc(txt)}</div>`}
   ${zapInfo(c)}${ev?(podeZap(c)?`<p class="muted" style="margin:0;font-size:12.5px">Pelo WhatsApp da rota, o comprovante vai junto como arquivo, sem o link.</p>`:ev.aviso):`<p class="muted" style="margin:0;font-size:12.5px">Este contrato ainda não tem comprovante do Pix: vai só o texto. Anexe o comprovante no contrato para mandar os dois juntos.</p>`}
   <div class="row end"><button data-act="close">Fechar</button><button id="cpRes">Copiar texto</button>${full&&!ev?`<a class="btn ${podeZap(c)?"":"pri"}" id="waRes" target="_blank" rel="noopener">${podeZap(c)?"Abrir no meu WhatsApp":"Abrir no WhatsApp"}</a>`:""}${ev?ev.botoes:btnZap(c)}</div>`);
@@ -1545,7 +1548,7 @@ document.addEventListener("input",e=>{
 document.addEventListener("submit",async e=>{
   if(e.target.id!=="fCfg")return;e.preventDefault();const d=formData(e.target);
   const zapRuim=[...e.target.querySelectorAll("[data-zap],[name=zapPadrao]")].find(i=>i.value.trim()&&!zapNum(i.value));if(zapRuim){toast("WhatsApp inválido: "+zapRuim.value+". Use DDD + número.");zapRuim.focus();return}zapPedido=0;
-  try{if(!canWrite)throw 0;await db.doc("config/geral").set({nome:d.nome,taxa:+d.taxa,saldoInicial:+d.saldoInicial||0,multa:+d.multa,multaFixa:Math.max(0,r2(+d.multaFixa||0)),mora:+d.mora,corteDias:Math.max(1,parseInt(d.corteDias)||1),msg:d.msg,pixEmpresa:(d.pixEmpresa||"").trim(),msgResumo:(d.msgResumo||"").trim(),empresaPublica:(d.empresaPublica||"").trim(),avisoPrivacidade:(d.avisoPrivacidade||"").trim(),rotas:(d.rotas||"").split(",").map(x=>x.trim()).filter(Boolean).join(", "),operadorRecebe:d.operadorRecebe==="on",metas:lerMetas(e.target),zapPadrao:(d.zapPadrao||"").trim(),zapRotas:Object.fromEntries([...e.target.querySelectorAll("[data-zap]")].map(i=>[i.dataset.zap,i.value.trim()]).filter(([,v])=>v))});toast("Configurações salvas")}catch(_){toast("Não foi possível salvar.")}
+  try{if(!canWrite)throw 0;await db.doc("config/geral").set({nome:d.nome,taxa:+d.taxa,saldoInicial:+d.saldoInicial||0,multa:+d.multa,multaFixa:Math.max(0,r2(+d.multaFixa||0)),mora:+d.mora,corteDias:Math.max(1,parseInt(d.corteDias)||1),msg:d.msg,pixEmpresa:(d.pixEmpresa||"").trim(),msgResumo:(d.msgResumo||"").trim(),empresaPublica:(d.empresaPublica||"").trim(),avisoPrivacidade:(d.avisoPrivacidade||"").trim(),rotas:(d.rotas||"").split(",").map(x=>x.trim()).filter(Boolean).join(", "),operadorRecebe:d.operadorRecebe==="on",metas:lerMetas(e.target),zapPadrao:(d.zapPadrao||"").trim(),pixRotas:Object.fromEntries([...e.target.querySelectorAll("[data-pix]")].map(i=>[i.dataset.pix,i.value.trim()]).filter(([,v])=>v)),zapRotas:Object.fromEntries([...e.target.querySelectorAll("[data-zap]")].map(i=>[i.dataset.zap,i.value.trim()]).filter(([,v])=>v))});toast("Configurações salvas")}catch(_){toast("Não foi possível salvar.")}
 });
 $("#menuBtn").onclick=e=>{e.stopPropagation();$("#side").classList.toggle("open")};
 document.addEventListener("click",e=>{const s=$("#side");if(s.classList.contains("open")&&!s.contains(e.target)&&!e.target.closest("#menuBtn"))s.classList.remove("open")},true); // tocar fora fecha o menu no celular
