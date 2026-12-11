@@ -147,6 +147,12 @@ export async function rotasDosClientes() {
   return new Map(r.rows.map(x => [x.id, x.rota]));
 }
 
+// contratos (não excluídos) de uma lista de clientes, para o resumo dos clientes de outras rotas
+export async function contratosDosClientes(ids) {
+  if (!ids.length) return [];
+  return (await pool.query("select dados from docs where colecao = 'contratos' and not excluido and dados->>'clienteId' = any($1)", [ids])).rows.map(r => r.dados);
+}
+
 // semPre: só cadastros já aprovados (para aprovar um pré-cadastro, outro pré-cadastro com o mesmo CPF não conta)
 export async function clientePorCpf(cpfDigitos, { q = pool, exceto = "", semPre = false } = {}) {
   const r = await q.query(

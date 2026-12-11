@@ -307,7 +307,14 @@ try {
   // rotas: o que o operador vê e altera
   await chama("PUT", "/api/doc/contratos/ky", { ...semMov, clienteId: "cy" }, adm);
   const visto = (await chama("GET", "/api/dados", null, opc)).json.docs, cyOp = visto.find(d => d.id === "cy")?.dados || {};
-  confere("operador recebe a ficha de cliente de outra rota (só para consulta)", cyOp.nome === "CLIENTE DA ROTA 2" && cyOp.rota === "Rota 2", JSON.stringify(cyOp));
+  confere("operador recebe de cliente de outra rota só nome, CPF, rota e situação", cyOp.nome === "CLIENTE DA ROTA 2" && cyOp.rota === "Rota 2" && cyOp.resumo === true && cyOp.situacao === "ativo"
+    && Object.keys(cyOp).sort().join() === "cpf,nome,resumo,rota,situacao,status", JSON.stringify(cyOp));
+  const antesV = (await chama("GET", "/api/dados", null, adm)).json.versao;
+  await chama("PATCH", "/api/doc/contratos/ky", { cancelado: true }, adm);
+  const mud = (await chama("GET", "/api/dados?desde=" + antesV, null, opc)).json.docs;
+  confere("contrato de outra rota mudou: vem só o resumo novo do cliente", mud.find(d => d.id === "cy")?.dados.situacao === "inativo" && !mud.some(d => d.id === "ky" && !d.excluido), JSON.stringify(mud.map(d => [d.id, d.dados?.situacao, d.excluido])));
+  await chama("PATCH", "/api/doc/contratos/ky", { cancelado: false }, adm);
+  confere("operador não abre a foto de cliente de outra rota", (await fetch(BASE + "/api/foto/cy", { headers: { Cookie: opc } })).status === 404);
   await chama("PUT", "/api/doc/clientes/py", { ...ficha(), nome: "PRE DA ROTA 2", status: "pre", rota: "Rota 2" }, adm);
   confere("operador não recebe pré-cadastro de outra rota", !(await chama("GET", "/api/dados", null, opc)).json.docs.some(d => d.id === "py"));
   confere("CPF repetido é recusado e diz o cliente e a rota", await (async () => { const r = await chama("PUT", "/api/doc/clientes/cdup", { ...ficha(), cpf: "123.456.789-09", nome: "OUTRO NOME TESTE" }, opc); return r.status === 409 && String(r.json?.erro).includes("CLIENTE DA ROTA 2 (Rota 2)"); })());

@@ -75,7 +75,7 @@ a pasta com o app parado.
 
 - **Rotas:** cadastre os nomes em **Configurações → Rotas** (ex.: `Rota 1, Rota 2, Rota 3`). Em **Usuários**, ligue cada
   operador a uma rota. Na ficha do cliente, o administrador escolhe a rota; cliente criado pelo operador cai na rota dele.
-- **O que o operador vê:** só os clientes, contratos e pagamentos da própria rota. Os das outras rotas não saem
+- **O que o operador vê:** só os clientes, contratos e pagamentos da própria rota. Das outras rotas, só nome, CPF, rota e situação dos clientes (Clientes geral); o resto não sai
   do servidor.
 - **Administrador com rota:** em Usuários, o administrador também pode ter uma rota. Ele continua vendo tudo; a rota dele
   vale para o link de pré-cadastro que ele copia e para os clientes que ele cadastra.
@@ -280,9 +280,11 @@ O script cria o usuário `volume@teste.local` e grava a senha em `login-volume.t
   `lancadoPor`, sem lançar a saída no caixa; a saída entra em "Confirmar Pix", igual ao contrato do operador.
 - **Rota do link de pré-cadastro:** o link copiado pelo operador leva `?f=<rota dele>`; o servidor aceita a rota se ela
   estiver em Configurações **ou** for a rota de um usuário ativo (sem diferença de maiúsculas). Rota desconhecida fica vazia.
-- **Operador consulta clientes de outras rotas (dez/2026):** `visaoDoOperador` passa a mandar as fichas de clientes das
-  outras rotas (menos pré-cadastros); contratos, transações e avisos de outras rotas continuam fora. A foto também abre.
-  Alterar, excluir ou lançar contrato para cliente de outra rota segue recusado no servidor ("Este cliente é de outra rota").
+- **Clientes geral (dez/2026, substitui a consulta de fichas de outras rotas):** `visaoDoOperador` manda ao operador, dos
+  clientes aprovados de outras rotas, só `{ nome, cpf, rota, status, resumo: true, situacao }` (`situacaoCliente`: bloqueado,
+  sumido, ativo = contrato em aberto inclusive aguardando Pix, inativo). Quando um contrato de outra rota muda, a busca por
+  mudanças reenvia o resumo do cliente (sem o contrato). A foto de outra rota dá 404. Na tela, Clientes mostra só a rota do
+  operador e o menu ganhou **Clientes geral** (`VIEWS.geral`), com nome, CPF, rota e situação; resumo não abre ficha.
 - **CPF único:** gravar cliente novo, ou trocar o CPF de uma ficha, com um CPF que já existe dá 409 com o nome e a rota
   do dono ("Este CPF já está cadastrado: NOME (Rota 2)"). O pré-cadastro público continua entrando, com o aviso na
   observação (agora com a rota). Fichas antigas duplicadas continuam salvando enquanto o CPF não mudar.

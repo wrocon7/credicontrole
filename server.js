@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import * as db from "./db.js";
 import * as lembretes from "./lembretes.js";
 import * as gw from "./whatsgw.js";
-import { hojeBR } from "./calculo.js";
+import { hojeBR, calculadora } from "./calculo.js";
 import { proibido, invalido, faltamNoCliente } from "./regras.js";
 import { enviar, emailConfigurado } from "./email.js";
 import { fotoEmPdf } from "./pdf.js";
@@ -198,16 +198,38 @@ app.post("/api/minha-senha", exige(null, true), assincrono(async (req, res) => {
 /* ---------- dados da carteira ---------- */
 // O operador recebe o que é da própria rota. Das outras rotas, só a ficha dos clientes (para consulta, sem poder
 // alterar); pré-cadastros, contratos, pagamentos e caixa das outras rotas não saem do servidor.
+// Situação de um cliente pelos contratos dele (para a lista Clientes geral): sumido, ativo (contrato em aberto,
+// inclusive aguardando Pix), inativo (nenhum em aberto) ou bloqueado (no cadastro).
+function situacaoCliente(cliente, contratos, k, hoje) {
+  if (cliente.status === "bloqueado") return "bloqueado";
+  const aberto = c => !c.cancelado && !(c.modalidade === "saldo" ? (c.movimentos || []).length && k.extrato(c, hoje).quitado : (c.parcelas || []).length && c.parcelas.every(k.quitadaP));
+  const abertos = contratos.filter(aberto);
+  return abertos.some(c => c.perda) ? "sumido" : abertos.length ? "ativo" : "inativo";
+}
+// O operador recebe tudo da própria rota. Das outras, só o resumo de cada cliente aprovado (nome, CPF, rota e
+// situação), para a lista Clientes geral e o aviso de CPF; nada de contratos, caixa, ficha ou foto.
 async function visaoDoOperador(u, lista, completa) {
   const rotas = await db.rotasDosClientes(), minha = id => !!u.rota && rotas.get(id) === u.rota;
   const some = d => (completa ? null : { colecao: d.colecao, id: d.id, dados: {}, excluido: true, versao: d.versao });
-  return lista.map(d => {
+  const out = lista.map(d => {
     if (d.excluido || d.colecao === "config") return d;
-    if (d.colecao === "clientes") {
-      return minha(d.id) || d.dados.status !== "pre" ? d : some(d);
-    }
+    if (d.colecao === "clientes") return minha(d.id) ? d : d.dados.status !== "pre" ? { ...d, resumir: true } : some(d);
     return d.dados.clienteId && minha(d.dados.clienteId) ? d : some(d);
   }).filter(Boolean);
+  // contrato de outra rota que mudou: manda de novo o resumo do cliente dele (a situação pode ter mudado)
+  const jaVem = new Set(out.filter(d => d.resumir).map(d => d.id));
+  const outros = [...new Set(lista.filter(d => d.colecao === "contratos" && !minha(d.dados?.clienteId) && d.dados?.clienteId && !jaVem.has(d.dados.clienteId)).map(d => d.dados.clienteId))];
+  for (const id of outros) { const dc = await db.lerDoc("clientes", id); if (dc && !dc.excluido && dc.dados.status !== "pre") out.push({ colecao: "clientes", id, dados: dc.dados, versao: dc.versao, excluido: false, resumir: true }); }
+  const ids = out.filter(d => d.resumir).map(d => d.id);
+  if (!ids.length) return out;
+  const g = (await db.ler("config", "geral")) || {}, hoje = hojeBR(), k = calculadora(g, hoje), porCli = new Map();
+  for (const c of await db.contratosDosClientes(ids)) porCli.set(c.clienteId, [...(porCli.get(c.clienteId) || []), c]);
+  return out.map(d => {
+    if (!d.resumir) return d;
+    const x = d.dados;
+    return { colecao: d.colecao, id: d.id, versao: d.versao, excluido: false,
+      dados: { nome: x.nome || "", cpf: x.cpf || "", rota: x.rota || "", status: x.status === "bloqueado" ? "bloqueado" : "ativo", resumo: true, situacao: situacaoCliente(x, porCli.get(d.id) || [], k, hoje) } };
+  });
 }
 app.get("/api/dados", exige(), assincrono(async (req, res) => {
   const desde = Math.max(0, +req.query.desde || 0), r = await db.listar(desde);
@@ -311,7 +333,7 @@ app.patch("/api/doc/:col/:id", exige(), escrita("mesclar"));
 app.delete("/api/doc/:col/:id", exige(), escrita("excluir"));
 app.get("/api/foto/:id", exige(), assincrono(async (req, res) => {
   const c = await db.ler("clientes", req.params.id);
-  if (!c || (req.u.papel !== "admin" && (c.rota || "") !== req.u.rota && c.status === "pre")) return res.status(404).json({ erro: "Não encontrado." });
+  if (!c || (req.u.papel !== "admin" && (c.rota || "") !== req.u.rota)) return res.status(404).json({ erro: "Não encontrado." });
   const f = await db.fotos.ler(req.params.id);
   if (!f) return res.status(404).json({ erro: "Não encontrado." });
   res.set({ "Content-Type": "image/jpeg", "Cache-Control": "private, no-store" }).send(Buffer.from(f.jpeg));

@@ -167,6 +167,7 @@ td.dest{background:var(--accent-soft)}td.dest b{font-size:15px}
       <div class="navlbl">Crédito</div>
       <a href="#precadastro" data-v="precadastro">Pré-cadastro <span class="cnt" id="cntPre" hidden></span></a>
       <a href="#clientes" data-v="clientes">Clientes</a>
+      <a href="#geral" data-v="geral">Clientes geral</a>
       <a href="#contratos" data-v="contratos">Contratos <span class="cnt" id="cntPend" hidden></span></a>
       <a href="#inadimplentes" data-v="inadimplentes">Inadimplentes <span class="cnt" id="cntInad" hidden></span></a>
       <a href="#cobrancas" data-v="cobrancas">Cobranças <span class="cnt" id="cntLemb" hidden></span></a>
@@ -404,7 +405,9 @@ const bannerPerda=c=>c.perda?`<div class="banner" style="background:var(--bad-so
 const cpfDig=x=>String(x?.cpf||"").replace(/\D/g,"");
 function sumidosDoCpf(cpf){const d=String(cpf||"").replace(/\D/g,"");if(d.length<11)return [];
   const ids=new Set(S.clientes.filter(x=>cpfDig(x)===d).map(x=>x.id));return S.contratos.filter(c=>ids.has(c.clienteId)&&statusC(c)==="perdido")}
-const alertaSumido=(cpf,css="")=>{const l=sumidosDoCpf(cpf);return l.length?`<div class="alerta-sumido" style="color:var(--bad);background:var(--bad-soft);border-radius:8px;padding:6px 10px;font-weight:600;font-size:13px;${css}">Atenção: CPF de cliente sumido. ${l.length} contrato${l.length>1?"s":""} baixado${l.length>1?"s":""} como perda (${money(soma(l,c=>c.perda.capital))}), desde ${fdate(l.map(c=>c.perda.em).sort()[0])}.</div>`:""};
+const alertaSumido=(cpf,css="")=>{const l=sumidosDoCpf(cpf),d=String(cpf||"").replace(/\D/g,""),fora=d.length===11?S.clientes.filter(x=>x.resumo&&x.situacao==="sumido"&&cpfDig(x)===d):[];
+  if(!l.length&&fora.length)return `<div class="alerta-sumido" style="color:var(--bad);background:var(--bad-soft);border-radius:8px;padding:6px 10px;font-weight:600;font-size:13px;${css}">Atenção: CPF de cliente sumido na ${esc(fora[0].rota||"outra rota")}.</div>`;
+  return l.length?`<div class="alerta-sumido" style="color:var(--bad);background:var(--bad-soft);border-radius:8px;padding:6px 10px;font-weight:600;font-size:13px;${css}">Atenção: CPF de cliente sumido. ${l.length} contrato${l.length>1?"s":""} baixado${l.length>1?"s":""} como perda (${money(soma(l,c=>c.perda.capital))}), desde ${fdate(l.map(c=>c.perda.em).sort()[0])}.</div>`:""};
 // Comprovante do Pix: anexar (foto ou PDF), ver e mandar ao cliente pelo WhatsApp; trocar, só o administrador
 // Ações da ficha num bloco só, em botões, sem texto explicativo. Confirmar Pix só para o administrador.
 const blocoAcoes=c=>{const k=c.comprovante,ch=cli(c.clienteId).chavePix,adm=souAdmin(),pend=c.pendente&&!c.cancelado;
@@ -489,9 +492,9 @@ function niceStep(x){if(x<=0)return 1;const p=Math.pow(10,Math.floor(Math.log10(
 const short=v=>v>=1e6?"R$ "+(v/1e6).toLocaleString("pt-BR",{maximumFractionDigits:1})+" mi":v>=1e3?"R$ "+(v/1e3).toLocaleString("pt-BR",{maximumFractionDigits:1})+" mil":"R$ "+Math.round(v);
 
 /* ---------- views ---------- */
-const TITLES={dashboard:"Painel",precadastro:"Pré-cadastro",clientes:"Clientes",contratos:"Contratos",inadimplentes:"Inadimplentes",cobrancas:"Cobranças",caixa:"Caixa e transações",relatorios:"Relatórios",ajustes:"Configurações"};
+const TITLES={dashboard:"Painel",precadastro:"Pré-cadastro",clientes:"Clientes",geral:"Clientes geral",contratos:"Contratos",inadimplentes:"Inadimplentes",cobrancas:"Cobranças",caixa:"Caixa e transações",relatorios:"Relatórios",ajustes:"Configurações"};
 const LOTE_LINHAS=200; // listas longas mostram as primeiras linhas e um botão "mostrar mais": desenhar milhares trava a tela
-const ui={dRota:"todas",dPer:{tipo:"tudo",mes:today().slice(0,7),de:"",ate:""},cliQ:"",cliSt:"todos",conQ:"",conSt:"todos",conRota:"todas",cobTab:"lembretes",inadTab:"inad",cliRota:"",cxRota:"todas",relRota:"todas",relTab:"resumo",per:{tipo:"mes",mes:today().slice(0,7),de:"",ate:""},cliMax:LOTE_LINHAS,conMax:LOTE_LINHAS};
+const ui={dRota:"todas",dPer:{tipo:"tudo",mes:today().slice(0,7),de:"",ate:""},cliQ:"",geralQ:"",geralMax:LOTE_LINHAS,cliSt:"todos",conQ:"",conSt:"todos",conRota:"todas",cobTab:"lembretes",inadTab:"inad",cliRota:"",cxRota:"todas",relRota:"todas",relTab:"resumo",per:{tipo:"mes",mes:today().slice(0,7),de:"",ate:""},cliMax:LOTE_LINHAS,conMax:LOTE_LINHAS};
 function corta(list,chave){
   const tot=list.length,lim=ui[chave];
   return {vis:tot>lim?list.slice(0,lim):list,resto:tot>lim?`<div class="empty" style="padding:14px 20px">Mostrando ${lim} de ${tot}. <button class="sm" data-act="mais" data-k="${chave}">Mostrar mais ${LOTE_LINHAS}</button> Ou refine a busca.</div>`:""};
@@ -590,24 +593,37 @@ function cliRows(list){
 }
 VIEWS.clientes=()=>{
   const q=ui.cliQ.toLowerCase(),adm=souAdmin();
-  // o operador começa na rota dele; as outras ficam para consulta (só leitura)
-  const minhaR=adm?"":eu().rota||"",abas={todas:"Todas as rotas",...Object.fromEntries([...new Set([...rotas(),minhaR].filter(Boolean))].map(r=>[r,r===minhaR?r+" (minha)":r])),"sem rota":"Sem rota"};
-  if(!abas[ui.cliRota])ui.cliRota=minhaR||"todas";
-  let l=S.clientes.filter(c=>c.status!=="pre").filter(c=>!q||[c.nome,c.cpf,c.rg,c.telefone].join(" ").toLowerCase().includes(q));
+  // o operador vê só a rota dele; os clientes de todas as rotas ficam em Clientes geral (só nome, CPF, rota e situação)
+  const abas={todas:"Todas as rotas",...Object.fromEntries(rotas().map(r=>[r,r])),"sem rota":"Sem rota"};
+  if(!adm)ui.cliRota="todas";else if(!abas[ui.cliRota])ui.cliRota="todas";
+  let l=S.clientes.filter(c=>c.status!=="pre"&&!c.resumo&&daMinhaRota(c)).filter(c=>!q||[c.nome,c.cpf,c.rg,c.telefone].join(" ").toLowerCase().includes(q));
   if(ui.cliRota==="sem rota")l=l.filter(c=>!c.rota);else if(ui.cliRota!=="todas")l=l.filter(c=>c.rota===ui.cliRota);
   if(ui.cliSt==="atraso")l=l.filter(c=>conDe(c.id).some(k=>statusC(k)==="atrasado"));
   if(ui.cliSt==="bloqueado")l=l.filter(c=>c.status==="bloqueado");
   l.sort((a,b)=>a.nome.localeCompare(b.nome));
   return `<div class="toolbar"><input type="search" id="cliQ" placeholder="Buscar por nome, CPF, RG ou telefone" value="${esc(ui.cliQ)}" aria-label="Buscar clientes"><div class="tabs">${tabs("cliSt",{todos:"Todos",atraso:"Em atraso",bloqueado:"Bloqueados"})}</div></div>
-  <div class="toolbar"><div class="tabs">${tabs("cliRota",abas)}</div><span class="muted" style="margin-left:auto">${l.length} cliente${l.length===1?"":"s"}</span></div><section class="panel">${cliRows(l)}</section>`;
+  <div class="toolbar">${adm?`<div class="tabs">${tabs("cliRota",abas)}</div>`:`<span class="muted">${esc(eu().rota||"Minha rota")} · os clientes das outras rotas ficam em <a href="#geral">Clientes geral</a></span>`}<span class="muted" style="margin-left:auto">${l.length} cliente${l.length===1?"":"s"}</span></div><section class="panel">${cliRows(l)}</section>`;
+};
+// Clientes geral: todos os clientes aprovados, de todas as rotas, só com nome, CPF, rota e situação. Para o operador, os de
+// outras rotas chegam do servidor só com esses dados (resumo) e não abrem.
+const SIT_G={ativo:["Ativo","ok"],inativo:["Inativo",""],bloqueado:["Bloqueado","bad"],sumido:["Sumido","bad"]};
+function situacaoCli(c){if(c.resumo)return c.situacao||"inativo";if(c.status==="bloqueado")return "bloqueado";
+  const st=conDe(c.id).filter(k=>!k.cancelado).map(statusC);return st.includes("perdido")?"sumido":st.some(x=>x!=="quitado"&&x!=="cancelado")?"ativo":"inativo"}
+VIEWS.geral=()=>{
+  const q=ui.geralQ.toLowerCase().trim(),qd=q.replace(/\D/g,"");
+  const l=S.clientes.filter(c=>c.status!=="pre").filter(c=>!q||String(c.nome||"").toLowerCase().includes(q)||(qd.length>=3&&cpfDig(c).includes(qd))).sort((a,b)=>String(a.nome).localeCompare(String(b.nome)));
+  const {vis,resto}=corta(l,"geralMax");
+  return `<div class="toolbar"><input type="search" id="geralQ" placeholder="Buscar por nome ou CPF" value="${esc(ui.geralQ)}" aria-label="Buscar em todos os clientes"><span class="muted" style="margin-left:auto">${l.length} cliente${l.length===1?"":"s"} em todas as rotas</span></div>
+  <section class="panel">${l.length?`<div class="tbl"><table><thead><tr><th>Nome</th><th>CPF</th><th>Rota</th><th>Situação</th></tr></thead><tbody>${vis.map(c=>{const [t,k]=SIT_G[situacaoCli(c)],abre=!c.resumo&&daMinhaRota(c);
+    return `<tr${abre?` class="click" data-act="verCliente" data-id="${c.id}"`:""}><td><b>${esc(c.nome)}</b>${ex(c)}</td><td>${esc(c.cpf||"—")}</td><td>${esc(c.rota||"—")}</td><td><span class="pill ${k}">${t}</span></td></tr>`}).join("")}</tbody></table></div>${resto}`:`<div class="empty"><b>Nenhum cliente encontrado</b>Busque pelo nome ou pelos números do CPF.</div>`}</section>`;
 };
 // O que o pré-cadastro repetido traz de diferente do cadastro aprovado: chave Pix e telefone ([rótulo, novo, atual]).
-const difDup=(c,d)=>[["Chave Pix nova","chavePix"],["Telefone novo","telefone"]].filter(([,k])=>(c[k]||"").trim()&&(c[k]||"").trim()!==(d[k]||"").trim()).map(([l,k])=>[l,c[k].trim(),(d[k]||"").trim(),k]);
+const difDup=(c,d)=>d.resumo?[]:[["Chave Pix nova","chavePix"],["Telefone novo","telefone"]].filter(([,k])=>(c[k]||"").trim()&&(c[k]||"").trim()!==(d[k]||"").trim()).map(([l,k])=>[l,c[k].trim(),(d[k]||"").trim(),k]);
 VIEWS.precadastro=()=>{
   const l=S.clientes.filter(c=>c.status==="pre").sort((a,b)=>(b.criadoEm||"").localeCompare(a.criadoEm||""));
   // CPF de um cliente já aprovado: não dá para aprovar (o servidor também recusa); abre o cadastro que já existe
   const dig=x=>String(x.cpf||"").replace(/\D/g,""),dupDe=c=>dig(c)?S.clientes.find(x=>x.id!==c.id&&x.status!=="pre"&&dig(x)===dig(c)):null;
-  return `<p class="muted" style="margin-top:0">Pessoas interessadas que ainda não foram aprovadas. Ao aprovar, o cadastro vai para Clientes e já pode receber contratos.</p><section class="panel">${l.length?`<div class="tbl"><table><thead><tr><th>Nome</th><th>CPF</th><th>Telefone</th><th>Empresa</th><th>Origem</th><th>Cadastrado em</th><th></th></tr></thead><tbody>${l.map(c=>{const d=dupDe(c);return `<tr><td><b>${esc(c.nome)}</b>${ex(c)}${alertaSumido(c.cpf,"margin:4px 0")}${d?`<div style="color:var(--bad);font-weight:600;font-size:13px">CPF já cadastrado: ${esc(d.nome)} (${esc(d.rota||"sem rota")})</div>${difDup(c,d).map(([l,novo,velho])=>`<div style="font-size:12.5px">${l}: <b>${esc(novo)}</b> <span class="muted">(no cadastro: ${esc(velho||"vazio")})</span></div>`).join("")}`:/^Atenção/.test(c.obs||"")?`<div class="muted" style="color:var(--warn)">${esc(c.obs)}</div>`:""}</td><td>${esc(c.cpf||"—")}</td><td>${esc(c.telefone||"—")}</td><td>${esc(c.empresa||"—")}</td><td>${c.origem==="link"?`<span class="pill ok">Link${c.franquia?" · "+esc(c.franquia):""}</span>`:'<span class="pill">Manual</span>'}</td><td>${diaDe(c.criadoEm)}</td><td><div class="row">${d?`${difDup(c,d).length?`<button class="sm pri" data-act="atualizaDup" data-id="${c.id}">Atualizar no cadastro</button>`:""}<button class="sm ${difDup(c,d).length?"":"pri"}" data-act="verCliente" data-id="${d.id}">Abrir cadastro existente</button>`:`<button class="sm pri" data-act="aprovar" data-id="${c.id}">Aprovar</button>`}<button class="sm" data-act="verCliente" data-id="${c.id}">Abrir</button><button class="sm danger" data-act="recusar" data-id="${c.id}">Recusar</button></div></td></tr>`}).join("")}</tbody></table></div>`:`<div class="empty"><b>Nenhum pré-cadastro pendente</b>Use “Novo pré-cadastro” quando alguém pedir um empréstimo.</div>`}</section>`;
+  return `<p class="muted" style="margin-top:0">Pessoas interessadas que ainda não foram aprovadas. Ao aprovar, o cadastro vai para Clientes e já pode receber contratos.</p><section class="panel">${l.length?`<div class="tbl"><table><thead><tr><th>Nome</th><th>CPF</th><th>Telefone</th><th>Empresa</th><th>Origem</th><th>Cadastrado em</th><th></th></tr></thead><tbody>${l.map(c=>{const d=dupDe(c);return `<tr><td><b>${esc(c.nome)}</b>${ex(c)}${alertaSumido(c.cpf,"margin:4px 0")}${d?`<div style="color:var(--bad);font-weight:600;font-size:13px">CPF já cadastrado: ${esc(d.nome)} (${esc(d.rota||"sem rota")})</div>${difDup(c,d).map(([l,novo,velho])=>`<div style="font-size:12.5px">${l}: <b>${esc(novo)}</b> <span class="muted">(no cadastro: ${esc(velho||"vazio")})</span></div>`).join("")}`:/^Atenção/.test(c.obs||"")?`<div class="muted" style="color:var(--warn)">${esc(c.obs)}</div>`:""}</td><td>${esc(c.cpf||"—")}</td><td>${esc(c.telefone||"—")}</td><td>${esc(c.empresa||"—")}</td><td>${c.origem==="link"?`<span class="pill ok">Link${c.franquia?" · "+esc(c.franquia):""}</span>`:'<span class="pill">Manual</span>'}</td><td>${diaDe(c.criadoEm)}</td><td><div class="row">${d?`${difDup(c,d).length?`<button class="sm pri" data-act="atualizaDup" data-id="${c.id}">Atualizar no cadastro</button>`:""}${d.resumo?"":`<button class="sm ${difDup(c,d).length?"":"pri"}" data-act="verCliente" data-id="${d.id}">Abrir cadastro existente</button>`}`:`<button class="sm pri" data-act="aprovar" data-id="${c.id}">Aprovar</button>`}<button class="sm" data-act="verCliente" data-id="${c.id}">Abrir</button><button class="sm danger" data-act="recusar" data-id="${c.id}">Recusar</button></div></td></tr>`}).join("")}</tbody></table></div>`:`<div class="empty"><b>Nenhum pré-cadastro pendente</b>Use “Novo pré-cadastro” quando alguém pedir um empréstimo.</div>`}</section>`;
 };
 function tabs(key,opts){return Object.entries(opts).map(([k,l])=>`<button class="sm ${ui[key]===k?"on":""}" data-act="tab" data-k="${key}" data-v="${esc(k)}">${esc(l)}</button>`).join("")}
 // Total pago e juros do contrato (os já pagos mais os que estão correndo hoje, nos contratos de saldo devedor).
@@ -910,7 +926,7 @@ VIEWS.ajustes=()=>`${pedeZapEstado()}<section class="panel"><header><h2>Configur
 
 /* ---------- detalhes ---------- */
 function verCliente(id){
-  const c=S.clientes.find(x=>x.id===id);if(!c)return;
+  const c=S.clientes.find(x=>x.id===id);if(!c||c.resumo)return;
   const cs=S.contratos.filter(k=>k.clienteId===id).sort((a,b)=>(b.dataContrato||"").localeCompare(a.dataContrato||""));
   openDrawer(`<div class="hd"><div><h2>${esc(c.nome)}${ex(c)}</h2><div class="muted">${c.status==="pre"?"Pré-cadastro":c.status==="bloqueado"?"Bloqueado":"Cliente ativo"}</div></div><button data-act="close" aria-label="Fechar">Fechar</button></div>
   ${c.foto?`<div class="panel"><div class="body" style="display:flex;gap:14px;align-items:center"><a href="/api/foto/${encodeURIComponent(id)}" target="_blank" rel="noopener"><img src="/api/foto/${encodeURIComponent(id)}" alt="Foto de ${esc(c.nome)}" style="width:120px;height:160px;object-fit:cover;border-radius:10px;border:1px solid var(--line)"></a><div class="muted">Foto tirada com a câmera no pré-cadastro${c.fotoEm?`<br>em ${diaDe(c.fotoEm)} às ${horaDe(c.fotoEm)}`:""}<br><span style="font-size:12px">Clique na foto para ampliar.</span></div></div></div>`:""}
@@ -1504,7 +1520,7 @@ document.addEventListener("click",async e=>{
     case"pdf":window.print();break;
     case"relDoCaixa":ui.relRota=ui.cxRota;ui.relTab="fechamento";location.hash="relatorios";break;
     case"perAtalho":{const v=a.dataset.v,t=today(),k=a.dataset.k||"per";ui[k]=v==="ano"?{tipo:"periodo",mes:ui[k].mes,de:t.slice(0,4)+"-01-01",ate:t.slice(0,4)+"-12-31"}:{...ui[k],tipo:"mes",mes:(v==="mesPassado"?addMonths(t.slice(0,7)+"-01",-1):t).slice(0,7)};render();break}
-    case"atualizaDup":{const c=S.clientes.find(x=>x.id===id),dg=x=>String(x.cpf||"").replace(/D/g,""),d=c&&S.clientes.find(x=>x.id!==c.id&&x.status!=="pre"&&dg(x)===dg(c));if(!d)break;
+    case"atualizaDup":{const c=S.clientes.find(x=>x.id===id),dg=x=>String(x.cpf||"").replace(/\D/g,""),d=c&&S.clientes.find(x=>x.id!==c.id&&x.status!=="pre"&&dg(x)===dg(c));if(!d)break;
       const dif=difDup(c,d);confirmar(`Atualizar no cadastro de ${d.nome}: ${dif.map(([l,n])=>(l.startsWith("Chave")?"chave Pix":"telefone")+" "+n).join(" e ")}?`,async()=>{try{await upd("clientes",d.id,Object.fromEntries(dif.map(x=>[x[3],x[1]])));toast("Cadastro atualizado. Agora recuse o pré-cadastro repetido.")}catch(_){}},"Atualizar");break}
     case"aprovar":try{await upd("clientes",id,{status:"ativo"});toast("Cadastro aprovado");if($(".drawer"))verCliente(id)}catch(_){}break;
     case"recusar":confirmar("Recusar e excluir este pré-cadastro?",async()=>{try{await del("clientes",id);toast("Pré-cadastro excluído")}catch(_){}},"Recusar");break;
@@ -1519,7 +1535,7 @@ document.addEventListener("click",async e=>{
 document.addEventListener("keydown",e=>{if((e.key==="Enter"||e.key===" ")&&e.target.matches(".kpi[data-act]")){e.preventDefault();e.target.click()}});
 document.addEventListener("input",e=>{
   const t=e.target;
-  if(t.id==="cliQ"||t.id==="conQ"){ui[t.id]=t.value;ui.cliMax=ui.conMax=LOTE_LINHAS;focusId=t.id;focusPos=t.selectionStart;render();}
+  if(t.id==="cliQ"||t.id==="conQ"||t.id==="geralQ"){ui[t.id]=t.value;ui.cliMax=ui.conMax=ui.geralMax=LOTE_LINHAS;focusId=t.id;focusPos=t.selectionStart;render();}
   // período do caixa e dos relatórios
   const pk=t.dataset?.k||"per",pp=ui[pk];
   if(t.id==="perMes"&&t.value){pp.mes=t.value;render()}
