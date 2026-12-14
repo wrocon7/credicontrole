@@ -76,6 +76,7 @@ export function proibido(u, op, col, antes, novo, opc = {}) {
       const desce = qp.slice(pp.length).reduce((a, g) => a + (+g.repasse?.reduz || 0), 0);
       if (!(Math.abs((q.valor - p.valor) - (sobe - desce)) < 0.005)) return "Só o administrador altera as parcelas de um contrato.";
       if (pp.some((g, j) => !igual(g, qp[j]))) return pagos;
+      if (qp.slice(pp.length).some(g => g.desconto != null)) return "Só o administrador quita contrato com desconto nos juros.";
       if (!!q.quitada !== !!p.quitada && (p.quitada || qp.length === pp.length)) return "Uma parcela só é quitada junto com o registro do pagamento.";
     }
   }
@@ -115,6 +116,9 @@ export function invalido(col, id, d) {
         if ((p.pagamentos || []).some(g => (g.motivo != null && (typeof g.motivo !== "string" || g.motivo.length > 300)) ||
           (g.repasse != null && (typeof g.repasse !== "object" || !numero(g.repasse.valor) || g.repasse.valor <= 0 || !numero(g.repasse.reduz) || g.repasse.reduz < 0 || !numero(g.repasse.juros) || g.repasse.juros < 0))))
           return "Pagamento a menor inválido.";
+        // quitar com desconto: o que foi perdoado nos juros, só em pagamento que quita a parcela
+        if ((p.pagamentos || []).some(g => g.desconto != null && (!numero(g.desconto) || g.desconto <= 0 || !p.quitada || (g.descontoPor != null && (typeof g.descontoPor !== "string" || g.descontoPor.length > 120)))))
+          return "Desconto do pagamento inválido.";
         if ((p.pagamentos || []).some(g => g.multa != null && (!numero(g.multa) || g.multa < 0 || g.multa > (g.juros ?? 0) + 0.01))) return "Multa do pagamento inválida: ela faz parte dos juros.";
         // divisão do pagamento entre juros e capital: as duas partes somam o valor recebido
         if ((p.pagamentos || []).some(g => (g.juros != null || g.capital != null) && (!numero(g.juros) || !numero(g.capital) || g.juros < 0 || g.capital < 0 || Math.abs(g.juros + g.capital - g.valor) > 0.01)))

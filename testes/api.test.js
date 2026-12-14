@@ -179,6 +179,11 @@ try {
   await chama("PUT", k2, parc, adm);
   confere("operador não estorna parcela", (await chama("PATCH", k2, { parcelas: [{ ...p1, pagamentos: [] }] }, opc)).status === 403);
   confere("operador não quita parcela sem lançar o pagamento", (await chama("PATCH", k2, { parcelas: [{ ...p1, quitada: true }] }, opc)).status === 403);
+  const comDesc = (q, op) => chama("PATCH", k2, { parcelas: [{ ...p1, pagamentos: [...p1.pagamentos, { data: "2026-02-11", valor: 300, juros: 0, capital: 300, txId: "t2d", desconto: 20 }], quitada: q }] }, op);
+  confere("operador não quita com desconto nos juros", (await comDesc(true, opc)).status === 403);
+  confere("desconto em parcela que não fica quitada é recusado", (await comDesc(false, adm)).status === 400);
+  await chama("PUT", "/api/doc/contratos/k2b", parc, adm);
+  confere("administrador quita com desconto nos juros", (await chama("PATCH", "/api/doc/contratos/k2b", { parcelas: [{ ...p1, pagamentos: [...p1.pagamentos, { data: "2026-02-11", valor: 300, juros: 0, capital: 300, txId: "t2e", desconto: 20, descontoPor: "Adm" }], quitada: true }] }, adm)).status === 200);
   confere("operador quita parcela lançando o pagamento", (await chama("PATCH", k2, { parcelas: [{ ...p1, pagamentos: [...p1.pagamentos, { data: "2026-02-11", valor: 320, txId: "t2" }], quitada: true }] }, opc)).status === 200);
   // remarcar o vencimento de uma parcela: o operador muda só a parcela em aberto, registrando de quando para quando
   const k5 = "/api/doc/contratos/k5", r1 = { n: 1, venc: "2026-02-25", valor: 200, pagamentos: [] }, r2 = { n: 2, venc: "2026-03-25", valor: 200, pagamentos: [] };

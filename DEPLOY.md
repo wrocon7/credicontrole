@@ -307,6 +307,11 @@ O script cria o usuário `volume@teste.local` e grava a senha em `login-volume.t
   cartão separado, com o primeiro campo numa faixa de título; linhas `.grp` ficam como rótulo. O lucro já somava o
   recuperado inteiro no mês do pagamento (juros em `jurosTot` + `recCap`); só os textos mudaram: "Resultado dos sumidos"
   = recuperado − perdas, no lugar de "Perda líquida" = perdas − capital recuperado.
+- **Quitar com desconto nos juros e abas de rota (dez/2026):** no Receber parcela, o administrador tem "Quitar o contrato
+  (desconto nos juros)" na última parcela em aberto, com o capital todo pago: o pagamento ganha `desconto` (o que faltou) e
+  `descontoPor`, a parcela fica quitada e o caixa recebe só o valor pago. `regras.js` recusa `desconto` vindo do operador e
+  desconto em parcela não quitada. "Descontos concedidos" (Rentabilidade) soma o `perdao` dos contratos de saldo e o
+  `desconto` dos parcelados. `tabs()` separa o "(n)" do nome (`.tab-n` menor) e, nas abas `*Rota`, põe o nome em negrito.
 - **Comprovante junto com a mensagem (dez/2026):** o resumo e o "Enviar ao cliente" terminam com um link público assinado,
   `/comprovante/:id/:vence/:assinatura` (HMAC com `SESSION_SECRET`, 30 dias, 150 pedidos por IP a cada 15 min). Trocar ou apagar o
   comprovante, ou trocar o `SESSION_SECRET`, derruba os links. No celular, `navigator.share` manda o arquivo sem o link; no
