@@ -10,10 +10,10 @@ import * as db from "./db.js";
 import * as lembretes from "./lembretes.js";
 import * as gw from "./whatsgw.js";
 import { hojeBR, calculadora } from "./calculo.js";
-import { proibido, invalido, faltamNoCliente } from "./regras.js";
+import { proibido, invalido, faltamNoCliente, termos, controlaSimulacao } from "./regras.js";
 import { enviar, emailConfigurado } from "./email.js";
 import { fotoEmPdf } from "./pdf.js";
-import { hashSenha, confereSenha, hashFraco, HASH_FALSO, SENHA_MAX, criarToken, lerToken, lerCookies, limitador, cpfValido, DURACAO_SESSAO, assinaComprovante, confereComprovante } from "./auth.js";
+import { hashSenha, confereSenha, hashFraco, HASH_FALSO, SENHA_MAX, criarToken, lerToken, lerCookies, limitador, cpfValido, DURACAO_SESSAO, assinaComprovante, confereComprovante, assinaAceite, confereAceite } from "./auth.js";
 
 const raiz = path.dirname(fileURLToPath(import.meta.url));
 const PORTA = +process.env.PORT || 3300;
@@ -22,7 +22,7 @@ const AVISO_PADRAO = "Os dados informados serão usados apenas para analisar o s
 
 const ler = nome => readFileSync(path.join(raiz, "public", nome), "utf8");
 const PAGINAS = {
-  comprovante: ler("comprovante.html"),
+  comprovante: ler("comprovante.html"), aceite: ler("aceite.html"),
   index: `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"></head><body><script src="/assets/web.js"></script>\n${readFileSync(path.join(raiz, "app", "credicontrole.html"), "utf8")}\n</body></html>`,
   login: ler("login.html"), cadastro: ler("cadastro.html"), usuarios: ler("usuarios.html"),
   auditoria: ler("auditoria.html"), "trocar-senha": ler("trocar-senha.html"), lembretes: ler("lembretes.html"),
@@ -199,10 +199,10 @@ app.post("/api/minha-senha", exige(null, true), assincrono(async (req, res) => {
 // O operador recebe o que é da própria rota. Das outras rotas, só a ficha dos clientes (para consulta, sem poder
 // alterar); pré-cadastros, contratos, pagamentos e caixa das outras rotas não saem do servidor.
 // Situação de um cliente pelos contratos dele (para a lista Clientes geral): sumido, ativo (contrato em aberto,
-// inclusive aguardando Pix), inativo (nenhum em aberto) ou bloqueado (no cadastro).
+// inclusive aguardando Pix; simulação não conta), inativo (nenhum em aberto) ou bloqueado (no cadastro).
 function situacaoCliente(cliente, contratos, k, hoje) {
   if (cliente.status === "bloqueado") return "bloqueado";
-  const aberto = c => !c.cancelado && !(c.modalidade === "saldo" ? (c.movimentos || []).length && k.extrato(c, hoje).quitado : (c.parcelas || []).length && c.parcelas.every(k.quitadaP));
+  const aberto = c => !c.cancelado && !c.simulacao && !(c.modalidade === "saldo" ? (c.movimentos || []).length && k.extrato(c, hoje).quitado : (c.parcelas || []).length && c.parcelas.every(k.quitadaP));
   const abertos = contratos.filter(aberto);
   return abertos.some(c => c.perda) ? "sumido" : abertos.length ? "ativo" : "inativo";
 }
@@ -243,7 +243,7 @@ const opcoesDe = async u => {
 };
 
 // Limites do operador que dependem de outros registros: só mexe em cliente da própria rota, e o contrato que ele
-// lança nasce pendente, até o administrador confirmar o Pix. Devolve o motivo da recusa, ou null.
+// lança nasce como simulação: aprovada, fica pendente até o administrador confirmar o Pix. Devolve o motivo da recusa, ou null.
 async function limitesDoOperador(q, u, op, col, antes, novo) {
   if (u.papel === "admin" || col === "config") return null;
   if (!u.rota) return "Seu usuário ainda não tem rota. Peça ao administrador.";
@@ -256,7 +256,7 @@ async function limitesDoOperador(q, u, op, col, antes, novo) {
   const cliente = (novo || antes)?.clienteId;
   if (!cliente) return "Só o administrador faz lançamentos sem cliente.";
   if (((await db.lerDoc("clientes", cliente, q))?.dados.rota || "") !== u.rota) return "Este cliente é de outra rota.";
-  if (col === "contratos" && !antes && novo) { novo.pendente = true; novo.lancadoPor = u.nome; }
+  if (col === "contratos" && !antes && novo) { novo.simulacao = novo.pendente = true; novo.lancadoPor = u.nome; }
   return null;
 }
 
@@ -283,7 +283,9 @@ async function aplica(q, u, { op, col, id, dados, base }, opc = {}) {
   if (base && atual?.versao !== base) throw recusa(409, CONFLITO);
   if (op === "mesclar" && !antes) throw recusa(404, "Documento não encontrado.");
   const novo = op === "excluir" ? null : op === "mesclar" ? { ...antes, ...dados } : dados;
-  const motivo = (await limitesDoOperador(q, u, op, col, antes, novo)) || proibido(u, op, col, antes, novo, opc);
+  const limite = await limitesDoOperador(q, u, op, col, antes, novo);
+  if (!limite && novo && col === "contratos") controlaSimulacao(u, antes, novo);
+  const motivo = limite || proibido(u, op, col, antes, novo, opc);
   if (motivo) throw recusa(403, motivo);
   if (novo && (col === "contratos" || col === "transacoes")) {
     if (!antes) Object.assign(novo, { criadoPor: u.id, criadoPorNome: u.nome });
@@ -318,6 +320,8 @@ function registra(req, { op, col, id, antes, novo }) {
   else if (!antes) audita(req, { acao: "criar", colecao: col, id, depois: novo });
   else { const d = diferenca(antes, novo); if (d) audita(req, { acao: "alterar", colecao: col, id, ...d }); }
 }
+// no contrato o servidor também preenche e apaga campos (ok do cliente, quem aprovou): a tela recebe de volta como ficou
+const comoFicou = f => (f.col === "contratos" && f.novo ? f.novo : undefined);
 const respondeRecusa = (e, res) => { if (!e.status) throw e; res.status(e.status).json({ erro: e.erro }); };
 
 const escrita = op => assincrono(async (req, res) => {
@@ -325,7 +329,7 @@ const escrita = op => assincrono(async (req, res) => {
     const opc = await opcoesDe(req.u);
     const f = await db.emTransacao(q => aplica(q, req.u, { op, col: req.params.col, id: req.params.id, dados: req.body, base: +req.headers["if-match"] || null }, opc));
     registra(req, f);
-    res.json({ ok: true, versao: f.versao });
+    res.json({ ok: true, versao: f.versao, dados: comoFicou(f) });
   } catch (e) { respondeRecusa(e, res); }
 });
 app.put("/api/doc/:col/:id", exige(), escrita("gravar"));
@@ -351,6 +355,7 @@ async function contratoVisivel(req, id) {
 app.post("/api/comprovante/:id", exige(), express.raw({ type: Object.keys(TIPOS_COMPROVANTE), limit: "3mb" }), assincrono(async (req, res) => {
   const c = await contratoVisivel(req, req.params.id);
   if (!c) return res.status(404).json({ erro: "Contrato não encontrado." });
+  if (c.simulacao) return res.status(400).json({ erro: "Aprove a simulação antes de anexar o comprovante." });
   const tipo = String(req.headers["content-type"] || "").split(";")[0].trim(), magico = TIPOS_COMPROVANTE[tipo], arq = req.body;
   if (!magico || !Buffer.isBuffer(arq) || arq.length < 100 || !magico.every((b, i) => arq[i] === b))
     return res.status(400).json({ erro: "Envie uma foto (JPG ou PNG) ou um PDF do comprovante, de até 3 MB." });
@@ -401,6 +406,82 @@ function mandaComprovante(req, res, f) {
   if (f.tipo === "application/pdf") res.set("Content-Security-Policy", "default-src 'none'; object-src 'self'; frame-ancestors 'none'");
   res.set({ "Content-Type": f.tipo, "Cache-Control": "private, no-store", "Content-Disposition": `${req.query.baixar ? "attachment" : "inline"}; filename="comprovante-pix-${req.params.id}.${ext}"` }).send(Buffer.from(f.dados));
 }
+/* ---------- simulação: o cliente responde pelo link ---------- */
+// O ok do cliente só fica registrado na simulação: quem leva para Aguardando Pix é a pessoa da rota (ou o administrador).
+const DIAS_ACEITE = 7;
+app.get("/api/simulacao/:id/link", exige(), assincrono(async (req, res) => {
+  const c = await contratoVisivel(req, req.params.id);
+  if (!c?.simulacao) return res.status(404).json({ erro: "Simulação não encontrada." });
+  const dia = 86400e3, vence = (Math.floor(Date.now() / dia) + DIAS_ACEITE + 1) * dia;
+  res.json({ caminho: `/aceite/${encodeURIComponent(req.params.id)}/${vence}/${assinaAceite(req.params.id, String(vence), termos(c))}`, dias: DIAS_ACEITE });
+}));
+const escH = s => String(s ?? "").replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[m]);
+const reaisH = v => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(v), dataH = s => String(s).split("-").reverse().join("/");
+function corpoAceite(c, cl, empresa, caminho) {
+  const nome = escH(String(cl.nome || "").split(" ")[0]), linha = (a, b) => `<div class="ln"><span>${a}</span><b>${b}</b></div>`;
+  const ps = c.modalidade === "saldo" ? [{ venc: c.vencimento, valor: Math.round(c.valor * (1 + c.taxa / 3000 * Math.max(0, (Date.parse(c.vencimento) - Date.parse(c.dataContrato)) / 86400e3)) * 100) / 100 }] : c.parcelas || [];
+  const total = ps.reduce((a, p) => a + p.valor, 0);
+  const resumo = linha("Valor que você recebe", reaisH(c.valor)) + ps.map((p, i) => linha(ps.length > 1 ? `${i + 1}ª parcela · ${dataH(p.venc)}` : `Pagamento em ${dataH(p.venc)}`, reaisH(p.valor))).join("") + linha("Total a pagar", reaisH(total));
+  const acao = !c.simulacao ? '<p class="ok">Este empréstimo já foi aprovado. Não precisa responder de novo.</p>'
+    : c.aceite ? '<p class="ok" id="resposta">Resposta registrada: você está de acordo. Aguarde o contato da empresa.</p>'
+    : `${c.recusa ? '<p class="erro" id="resposta">Resposta registrada: você não concordou. Fale com quem enviou o link. Se mudar de ideia, é só tocar em Estou de acordo.</p>' : ""}
+      <form method="post" action="${escH(caminho)}"><button class="bt pri" name="resposta" value="sim">Estou de acordo</button>${c.recusa ? "" : '<button class="bt" name="resposta" value="nao">Não concordo</button>'}</form>`;
+  return `<p>Olá, ${nome}. Confira as condições${empresa ? ` da ${escH(empresa)}` : ""} antes de responder.</p><div class="lista">${resumo}</div>
+    <p class="muted">As regras para atraso estão na mensagem que você recebeu no WhatsApp. Tocar em Estou de acordo não libera o dinheiro na hora: a empresa ainda vai aprovar o pedido.</p>${acao}`;
+}
+async function simulacaoDoLink(req, res) {
+  const { id, vence, assinatura } = req.params, nao = (st, t) => { res.status(st).set("Cache-Control", "no-store").type("html").send(PAGINAS.aceite.replace("<!--CORPO-->", () => `<p class="erro">${t}</p>`)); return null; };
+  if (!aberturas(req.ipCliente)) return nao(429, "Muitas tentativas. Espere 15 minutos.");
+  const c = await db.ler("contratos", id);
+  if (!c || !confereAceite(id, vence, termos(c), assinatura)) return nao(404, "Este link venceu ou as condições mudaram. Peça um novo a quem enviou.");
+  return c;
+}
+app.get("/aceite/:id/:vence/:assinatura", assincrono(async (req, res) => {
+  const c = await simulacaoDoLink(req, res);
+  if (!c) return;
+  const cl = (await db.ler("clientes", c.clienteId)) || {}, g = (await db.ler("config", "geral")) || {};
+  res.set("Cache-Control", "no-store").type("html").send(PAGINAS.aceite.replace("<!--CORPO-->", () => corpoAceite(c, cl, g.empresaPublica || g.nome || "", req.path)));
+}));
+app.post("/aceite/:id/:vence/:assinatura", express.urlencoded({ extended: false, limit: "2kb" }), assincrono(async (req, res) => {
+  if (!(await simulacaoDoLink(req, res))) return;
+  const sim = req.body?.resposta === "sim", { id, vence, assinatura } = req.params, em = new Date().toISOString();
+  if (!sim && req.body?.resposta !== "nao") return res.redirect(303, req.path);
+  const grava = () => db.emTransacao(async q => {
+    const d = await db.lerDoc("contratos", id, q);
+    if (!d?.dados.simulacao || d.dados.aceite || !confereAceite(id, vence, termos(d.dados), assinatura)) return false; // já respondeu, já aprovaram ou mudou
+    const { recusa, ...resto } = d.dados;
+    await db.gravar("contratos", id, { ...resto, ...(sim ? { aceite: { em } } : { recusa: { em } }) }, d.versao, q);
+    return true;
+  });
+  let gravou = false;
+  for (let i = 0; i < 3; i++) { try { gravou = await grava(); break; } catch (e) { if (!e.conflito || i === 2) throw e; } } // alguém mexeu ao mesmo tempo: lê de novo
+  if (gravou) audita(req, { acao: sim ? "cliente_aceitou_simulacao" : "cliente_nao_concordou", colecao: "contratos", id, depois: { em } });
+  res.redirect(303, req.path);
+}));
+
+/* ---------- chave Pix trocada numa mensagem ---------- */
+// O texto pode ser mudado antes de mandar. Se o modelo da rota leva a chave Pix dela e o texto que saiu não leva, fica na
+// auditoria; quando foi um operador, o contrato também ganha um aviso que o administrador vê no painel.
+async function conferePix(req, id, c, tipo, texto) {
+  if (!["resumo", "cobranca"].includes(tipo) || !texto) return false;
+  const g = (await db.ler("config", "geral")) || {}, cl = (await db.ler("clientes", c.clienteId)) || {}, rota = c.rota ?? cl.rota ?? "";
+  const k = calculadora(g), certo = k.pixRota(rota), modelo = k.modeloRota(rota, tipo);
+  if (!certo || texto.includes(certo) || !(modelo.includes("{pixempresa}") || modelo.includes(certo))) return false;
+  audita(req, { acao: "pix_diferente_na_mensagem", colecao: "contratos", id, depois: { rota, chaveDaRota: certo, texto: texto.slice(0, 1500) } });
+  if (req.u.papel !== "admin") for (let i = 0; i < 3; i++) {
+    try {
+      const d = await db.lerDoc("contratos", id);
+      if (d) await db.gravar("contratos", id, { ...d.dados, pixDiferente: { em: new Date().toISOString(), por: req.u.nome || "", chave: certo, texto: texto.slice(0, 1500) } }, d.versao);
+      break;
+    } catch (e) { if (!e.conflito) throw e; }
+  }
+  return true;
+}
+app.post("/api/mensagem-aberta", exige(), assincrono(async (req, res) => {
+  const { contratoId, tipo, texto } = req.body || {}, id = String(contratoId || ""), c = await contratoVisivel(req, id);
+  if (!c) return res.status(404).json({ erro: "Contrato não encontrado." });
+  res.json({ ok: true, pixDiferente: await conferePix(req, id, c, tipo, String(texto || "").slice(0, 5000)) });
+}));
 // Várias gravações que só fazem sentido juntas (pagamento no contrato + lançamento no caixa, por exemplo): entram
 // todas ou nenhuma. Cada uma passa pelas mesmas conferências de uma gravação sozinha.
 app.post("/api/lote", exige(), assincrono(async (req, res) => {
@@ -414,7 +495,7 @@ app.post("/api/lote", exige(), assincrono(async (req, res) => {
       return lista;
     });
     feitos.forEach(f => registra(req, f));
-    res.json({ ok: true, versoes: feitos.map(f => f.versao) });
+    res.json({ ok: true, versoes: feitos.map(f => f.versao), dados: feitos.map(f => comoFicou(f) ?? null) });
   } catch (e) { respondeRecusa(e, res); }
 }));
 
@@ -528,7 +609,7 @@ const enviosWhats = limitador(80, 3600e3);
 app.post("/api/whats/enviar", exige(), assincrono(async (req, res) => {
   if (!gw.ativo()) return res.status(503).json({ erro: "O envio pelo WhatsApp da rota não está configurado no servidor." });
   if (!enviosWhats(String(req.u.id))) return res.status(429).json({ erro: "Muitos envios em pouco tempo. Espere um pouco." });
-  const { contratoId, texto, comprovante } = req.body || {};
+  const { contratoId, texto, comprovante, tipo } = req.body || {};
   const c = await contratoVisivel(req, String(contratoId || ""));
   if (!c) return res.status(404).json({ erro: "Contrato não encontrado." });
   const t = String(texto || "").trim();
@@ -548,6 +629,7 @@ app.post("/api/whats/enviar", exige(), assincrono(async (req, res) => {
     return res.status(502).json({ erro: "O WhatsGW recusou: " + String(e.message).slice(0, 200) });
   }
   audita(req, { acao: "whatsapp_enviado", colecao: "contratos", id: String(contratoId), depois: { de, para, comprovante: !!f, texto: t.slice(0, 300) } });
+  await conferePix(req, String(contratoId), c, tipo, t).catch(e => console.error("conferePix:", e));
   res.json({ ok: true, de });
 }));
 

@@ -83,6 +83,15 @@ try {
   confere("histórico mostra de qual número saiu", tela.historico?.some(h => h.de === "5527999990001") && tela.whatsapp?.provedor === "whatsgw");
   confere("histórico guarda o erro do WhatsGW", tela.historico?.some(h => h.status === "erro" && /sem WhatsApp/.test(h.erro)));
 
+  // texto, chave Pix, multa e juros próprios de uma rota; a outra segue o geral
+  await grava("config", "geral", { rotas: "Rota 1, Rota 2", msg: "Geral {nome} {multa}", zapPadrao: "(27) 99999-0009", multaFixa: 50, multa: 0, mora: 0.5, pixEmpresa: "pix-empresa",
+    pixRotas: { "Rota 1": "pix-um" }, encargosRotas: { "Rota 1": { multaFixa: 80, mora: 1.5 } }, textosRotas: { "Rota 1": { cobranca: "Rota um: {nome}, pague em {pixempresa}. Atraso: {multa} + {juros} ao dia." } } });
+  const pv = (await chama("GET", "/api/lembretes", null, adm)).json?.previa || [], txt = id => pv.find(i => i.contratoId === id)?.texto;
+  confere("lembrete usa texto, Pix, multa e juros da rota", txt("k1") === "Rota um: Ana, pague em pix-um. Atraso: R$ 80,00 + 1,5% ao dia.", txt("k1"));
+  confere("rota sem texto próprio usa o geral", txt("k2") === "Geral Bia R$ 50,00", txt("k2"));
+  await grava("contratos", "ksim", { ...parc("c1", "Rota 1"), simulacao: true, pendente: true });
+  confere("simulação não recebe lembrete", !((await chama("GET", "/api/lembretes", null, adm)).json?.previa || []).some(i => i.contratoId === "ksim"));
+  await chama("DELETE", "/api/doc/contratos/ksim", null, adm);
   await grava("config", "geral", { rotas: "Rota 1, Rota 2", zapRotas: { "Rota 1": "(27) 99999-0001" }, msg: "x" });
   await grava("config", "lembretes", { ativo: true, dias: [1, 31] });
   const prev = (await chama("GET", "/api/lembretes", null, adm)).json?.previa || [];
@@ -91,6 +100,11 @@ try {
   pedidos.length = 0;
   const e1 = await chama("POST", "/api/whats/enviar", { contratoId: "k1", texto: "Olá Ana, segue o resumo." }, adm);
   confere("botão da tela manda pelo número da rota", e1.status === 200 && e1.json?.de === "5527999990001" && pedidos[0]?.corpo.message_body === "Olá Ana, segue o resumo.", JSON.stringify(e1.json));
+  await chama("PATCH", "/api/doc/config/geral", { pixRotas: { "Rota 1": "pix-um" } }, adm);
+  const pixAud = async () => JSON.stringify((await chama("GET", "/api/auditoria", null, adm)).json).split("pix_diferente_na_mensagem").length - 1;
+  await chama("POST", "/api/whats/enviar", { contratoId: "k1", tipo: "resumo", texto: "pague em pix-um" }, adm); const antesPix = await pixAud();
+  await chama("POST", "/api/whats/enviar", { contratoId: "k1", tipo: "resumo", texto: "pague em outra-chave" }, adm);
+  confere("envio pela rota com outra chave Pix fica na auditoria", antesPix === 0 && (await pixAud()) === 1, String(antesPix));
   confere("rota sem número e sem padrão: recusa com motivo", /Rota 2/.test((await chama("POST", "/api/whats/enviar", { contratoId: "k2", texto: "oi" }, adm)).json?.erro || ""));
   confere("erro do WhatsGW volta para a tela", (await chama("POST", "/api/whats/enviar", { contratoId: "k3", texto: "oi" }, adm)).status === 502);
   confere("comprovante que não existe: 404", (await chama("POST", "/api/whats/enviar", { contratoId: "k1", texto: "", comprovante: true }, adm)).status === 404);

@@ -23,6 +23,19 @@ const igual = (a, b) => canonico(a) === canonico(b);
 // O que define a dívida: depois de criado o contrato, só o administrador mexe.
 const FIXOS_CONTRATO = ["clienteId", "valor", "taxa", "modalidade", "dataContrato", "primeiroVenc", "periodicidade", "nParcelas", "multa", "mora", "parcelaFixa"];
 
+// Simulação: o contrato antes de o cliente aceitar. termos = o que o cliente está aceitando (em texto, para comparar e assinar).
+export const termos = c => canonico([FIXOS_CONTRATO.map(k => c[k] ?? null), c.vencimento ?? null, (c.parcelas || []).map(p => [p.n, p.venc, p.valor])]);
+// Campos que só o servidor preenche, seja quem for que grave: a resposta do cliente pelo link e quem aprovou.
+// Mudar as condições de uma simulação apaga a resposta que o cliente já tinha dado.
+export function controlaSimulacao(u, antes, novo) {
+  const aprova = !!antes?.simulacao && !novo.simulacao, mudou = !!antes?.simulacao && termos(antes) !== termos(novo);
+  const vale = { aceite: mudou ? null : antes?.aceite, recusa: mudou ? null : antes?.recusa, aprovadoEm: antes?.aprovadoEm, aprovadoPor: antes?.aprovadoPor };
+  if (aprova) Object.assign(vale, { aprovadoEm: new Date().toISOString(), aprovadoPor: u.nome || "" });
+  for (const [k, v] of Object.entries(vale)) { if (v == null) delete novo[k]; else novo[k] = v; }
+  if (aprova) novo.pendente = true; // aprovar leva para Aguardando Pix, nunca direto para ativo
+  if (u.papel !== "admin") { if (antes?.pixDiferente == null) delete novo.pixDiferente; else novo.pixDiferente = antes.pixDiferente; }
+}
+
 // O que só o administrador pode fazer. Devolve o motivo da recusa, ou null. O operador cria registros, acrescenta
 // pagamentos, renegocia vencimento e marca inadimplência; não apaga nem reescreve o que já foi lançado.
 // opc.operadorRecebe: o administrador liberou os operadores para registrar recebimentos (dar baixa).
@@ -32,7 +45,7 @@ export function proibido(u, op, col, antes, novo, opc = {}) {
   if (u.papel === "admin") return null;
   const baixa = "Só o administrador dá baixa em pagamentos.";
   if (col === "config") return "Só o administrador altera as configurações.";
-  if (op === "excluir") return col === "clientes" && antes?.status === "pre" ? null : "Só o administrador exclui registros.";
+  if (op === "excluir") return (col === "clientes" && antes?.status === "pre") || (col === "contratos" && antes?.simulacao) ? null : "Só o administrador exclui registros.";
   if (col === "transacoes" && !antes) { // o operador só lança no caixa o recebimento de um contrato, e só se estiver liberado
     if (novo.tipo !== "entrada" || !novo.contratoId) return "Só o administrador faz outros lançamentos no caixa.";
     if (!opc.operadorRecebe) return baixa;
@@ -50,6 +63,8 @@ export function proibido(u, op, col, antes, novo, opc = {}) {
     if (!igual(antes.baixaAviso ?? null, novo.baixaAviso ?? null)) return "Só o administrador decide sobre a baixa de um contrato.";
     const nn = novo.arquivoNotas || [];
     if ((antes.arquivoNotas || []).some((n, i) => !igual(n, nn[i]))) return "Só o administrador altera ou apaga anotações já gravadas.";
+    if (!antes.simulacao && novo.simulacao) return "Um contrato aprovado não volta a ser simulação.";
+    if (novo.clienteId === antes.clienteId && antes.simulacao && novo.simulacao && igual(antes.comprovante, novo.comprovante)) return null; // simulação: valor, taxa, parcelas e datas ainda podem mudar
     if (FIXOS_CONTRATO.some(k => !igual(antes[k], novo[k]))) return "Só o administrador altera valor, taxa ou datas de um contrato.";
     if (!igual(antes.comprovante, novo.comprovante)) return "O comprovante do Pix só muda pelo envio do arquivo.";
     const pagos = "Só o administrador estorna ou altera pagamentos já lançados.";
@@ -96,8 +111,16 @@ export function invalido(col, id, d) {
   if (col === "transacoes" && (!["entrada", "saida"].includes(d.tipo) || !numero(d.valor) || d.valor <= 0 || !dataISO(d.data))) return "Lançamento inválido: confira tipo, valor e data.";
   if (col === "transacoes" && d.multa != null && (!numero(d.multa) || d.multa < 0 || d.multa > d.valor + 0.01)) return "Multa do lançamento inválida.";
   if (col === "config" && id === "lembretes" && (!Array.isArray(d.dias) || !d.dias.length || d.dias.length > 10 || d.dias.some(n => !Number.isInteger(n) || n < -60 || n > 30))) return "Dias de lembrete inválidos.";
+  if (col === "config" && id === "geral") {
+    const obj = v => v == null || (typeof v === "object" && !Array.isArray(v));
+    if (![d.pixRotas, d.textosRotas, d.encargosRotas].every(obj)) return "Configuração das rotas inválida.";
+    if (Object.values(d.encargosRotas || {}).some(e => !obj(e) || Object.values(e || {}).some(v => !numero(v) || v < 0))) return "Multa ou juros da rota inválidos.";
+    if (Object.values(d.textosRotas || {}).some(t => !obj(t) || Object.values(t || {}).some(v => typeof v !== "string" || v.length > 4000))) return "Texto da rota inválido ou longo demais (até 4.000 letras).";
+  }
   if (col === "contratos") {
     if (typeof d.clienteId !== "string" || !d.clienteId) return "Contrato sem cliente.";
+    if (d.simulacao && !d.pendente) return "Aprove a simulação antes de confirmar o Pix.";
+    if (d.simulacao && (d.perda || d.cancelado || d.comprovante)) return "Esta simulação ainda não é um contrato: aprove ou descarte.";
     if (d.pendente && temPagamento(d)) return "Contrato aguardando a confirmação do Pix ainda não recebe pagamento.";
     if (d.parcelaFixa != null && (!numero(d.parcelaFixa) || d.parcelaFixa <= 0)) return "Valor da parcela inválido.";
     if (!numero(d.valor) || d.valor <= 0) return "Valor do contrato inválido.";

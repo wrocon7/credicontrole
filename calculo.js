@@ -14,7 +14,7 @@ export const hojeBR = (d = new Date()) => new Intl.DateTimeFormat("en-CA", { tim
 
 // config = documento config/geral (multa e mora padrão); hoje = "AAAA-MM-DD"
 export function calculadora(config = {}, hoje = hojeBR()) {
-  const padrao = { multa: 2, mora: 0.33 };
-  return new Function("cfg", "today", `${auxiliares}${bloco}\nreturn { encargos, extrato, pagoP, quitadaP, days, addDays };`)(
+  const padrao = { multa: 2, mora: 0.33, multaFixa: 50 };
+  return new Function("cfg", "today", `${auxiliares}${bloco}\nreturn { encargos, extrato, pagoP, quitadaP, days, addDays, pixRota, modeloRota, preenche, multaTxt, jurosTxt };`)(
     k => config[k] ?? padrao[k], () => hoje);
 }

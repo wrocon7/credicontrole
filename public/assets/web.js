@@ -57,13 +57,15 @@
   }
 
   const anota = (p, v) => { if (v) vers[p] = Math.max(vers[p] || 0, v); else delete vers[p]; };
+  // o que o servidor gravou pode ter campos preenchidos ou apagados por ele: a tela fica com a versão dele
+  const ficou = (p, v, dados) => { const novo = dados && docs[p] !== undefined && (vers[p] || 0) <= v; anota(p, v); if (novo) { docs[p] = dados; avisa(new Set([p.split("/")[0]])); } };
 
   // Aplica na tela na hora e confirma no servidor; se o servidor recusar, recarrega tudo. A versão em que a tela se
   // baseou vai junto (If-Match): se outra pessoa gravou antes, o servidor recusa em vez de gravar por cima.
   async function escreve(metodo, col, id, corpo, local) {
     const p = col + "/" + id, base = metodo !== "DELETE" && vers[p] ? { "If-Match": String(vers[p]) } : {};
     local(); avisa(new Set([col]));
-    try { anota(p, (await api(metodo, `/api/doc/${col}/${encodeURIComponent(id)}`, corpo, base)).versao); }
+    try { const j = await api(metodo, `/api/doc/${col}/${encodeURIComponent(id)}`, corpo, base); ficou(p, j.versao, j.dados); }
     catch (e) { delete vers[p]; toast("Não foi possível salvar: " + e.message); await puxa(true); throw e; } // sem versão, a recarga repõe o registro
     puxa(false);
   }
@@ -78,7 +80,7 @@
       else docs[p] = o.op === "mesclar" ? { ...(docs[p] || {}), ...copia(o.dados) } : copia(o.dados);
     }
     avisa(new Set(ops.map(o => o.col)));
-    try { const j = await api("POST", "/api/lote", { ops: corpo }); ops.forEach((o, i) => anota(o.col + "/" + o.id, j.versoes[i])); }
+    try { const j = await api("POST", "/api/lote", { ops: corpo }); ops.forEach((o, i) => ficou(o.col + "/" + o.id, j.versoes[i], j.dados?.[i])); }
     catch (e) { ops.forEach(o => delete vers[o.col + "/" + o.id]); toast("Não foi possível salvar: " + e.message); await puxa(true); throw e; }
     puxa(false);
   }

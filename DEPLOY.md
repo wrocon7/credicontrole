@@ -96,9 +96,9 @@ a pasta com o app parado.
   contrato e lançamento (`criadoPor`); contratos antigos contam para o operador da rota quando a rota tem um só.
 - **Baixa com juros e capital escolhidos** (saldo devedor): no pagamento, marque "Escolher quanto vai para juros e quanto
   vai para capital". Se os juros pagos forem menores que os do período, escolha se o resto fica no saldo ou vira desconto.
-- **Contrato lançado pelo operador** fica **Aguardando Pix**: não entra no painel, nas cobranças nem nos lembretes, e
-  não recebe pagamento. O administrador abre o contrato e clica em **Confirmar Pix** (informa a data): o contrato passa
-  a valer nessa data e a saída entra no caixa. Contrato criado pelo administrador já nasce ativo.
+- **Contrato novo** começa como **Simulação** (fora de todas as contas), seja de quem for. Depois do ok do cliente, a rota ou
+  o administrador aprova e ele fica **Aguardando Pix**; o administrador clica em **Confirmar Pix** (informa a data) e o
+  contrato passa a valer nessa data, com a saída no caixa.
 - **Baixa:** por padrão só o administrador registra recebimentos. Para liberar os operadores, marque
   "Operadores podem registrar recebimentos" em Configurações. Excluir e estornar continuam só do administrador.
 - **Link de pré-cadastro por rota:** o operador copia a mensagem com `?f=<rota>` no link, e o pré-cadastro já cai na rota.
@@ -300,7 +300,7 @@ O script cria o usuário `volume@teste.local` e grava a senha em `login-volume.t
   **não** inclui os comprovantes, como as fotos. Clientes ganham `chavePix` (opcional, também no pré-cadastro público).
 - **Resumo do contrato (dez/2026):** "Enviar resumo" monta o texto de `config/geral.msgResumo` (vazio = `MSG_RESUMO` no
   HTML) com a chave `pixEmpresa`. O administrador edita antes de enviar.
-- **Chave Pix por rota (dez/2026):** `config/geral.pixRotas` = `{ rota: chave }`; `pixDaRota(c)` usa a da rota do contrato
+- **Chave Pix por rota (dez/2026):** `config/geral.pixRotas` = `{ rota: chave }`; `pixRota(rota)` usa a da rota do contrato
   (`rotaDoc`) e, vazia, a `pixEmpresa`. É o que entra em `{pixempresa}` no resumo.
 - **Cobranças por rota, cartões no celular e recuperado dos sumidos (dez/2026):** Cobranças ganhou abas de rota só para o
   administrador (`ui.cobRota`, filtra `abertas()` e `viewLembretes(R)`). No celular (≤760px) cada linha de `.tbl` vira um
@@ -363,3 +363,15 @@ O script cria o usuário `volume@teste.local` e grava a senha em `login-volume.t
   leitura). Pagamento a menor leva para a próxima parcela também o capital que faltou (`acrescimos[].capital`, validado
   no servidor: ≥ 0 e ≤ valor levado); a parcela paga fica com o valor que foi pago dela (multa e mora que faltaram vão só
   para a próxima). Pagamentos antigos sem divisão lançada usam o capital previsto primeiro e o resto como juros.
+- **Simulação antes do contrato (dez/2026):** documento em `contratos` com `simulacao: true` **e** `pendente: true` (por isso já
+  fica fora de tudo que ignora pendentes). `controlaSimulacao` (`regras.js`) preenche `aceite`, `recusa`, `aprovadoEm` e
+  `aprovadoPor` no servidor, ignora o que a tela mandar nesses campos e apaga a resposta quando as condições (`termos`) mudam.
+  Aprovar = `simulacao: false`. O operador edita e exclui só simulações. Link do cliente: `/aceite/:id/:vence/:assinatura`
+  (`public/aceite.html`), HMAC com as condições, 7 dias (`DIAS_ACEITE`); só o POST grava, abrir não. Contratos que já estavam
+  aguardando Pix não mudam. Gravação de contrato devolve `dados` (como ficou no servidor), e `web.js` usa essa versão.
+- **Mensagens por rota (dez/2026):** em `config/geral`, `textosRotas {rota: {resumo, cobranca}}`, `encargosRotas {rota: {multaFixa,
+  multa, mora}}` e `pixRotas`. `modeloRota`, `pixRota`, `encRota`, `multaTxt` e `jurosTxt` ficam no bloco `calculo:inicio`, usado
+  também pelos lembretes. `modeloGeral` troca o antigo "multa de R$ 50 + juros diários" pelos códigos {multa} e {juros}.
+- **Chave Pix trocada na mensagem (dez/2026):** `conferePix` roda no envio pelo WhatsGW e em `POST /api/mensagem-aberta`
+  (copiar, abrir no WhatsApp, compartilhar). Sem a chave da rota no texto: auditoria `pix_diferente_na_mensagem` e, se foi
+  operador, `pixDiferente` no contrato, que aparece no Painel do administrador.

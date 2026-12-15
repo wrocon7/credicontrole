@@ -1,5 +1,5 @@
-// Lembretes de vencimento pelo WhatsApp. Dois jeitos: WhatsGW (se houver WHATSGW_APIKEY), que manda o texto de
-// Configurações → Mensagem de cobrança do WhatsApp da rota do cliente; ou a API oficial da Meta (Cloud API), com a
+// Lembretes de vencimento pelo WhatsApp. Dois jeitos: WhatsGW (se houver WHATSGW_APIKEY), que manda a
+// Mensagem de cobrança da rota (Configurações) pelo WhatsApp da rota do cliente; ou a API oficial da Meta (Cloud API), com a
 // mensagem modelo aprovada, de um número só.
 // Uma tarefa diária (agendada fora daqui, ver DEPLOY.md) chama executar(); cada lembrete sai uma vez só.
 import * as db from "./db.js";
@@ -10,7 +10,6 @@ const BRL = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" 
 const fdata = s => String(s).split("-").reverse().join("/");
 export const PADRAO = { ativo: false, dias: [1, 0] };
 
-export const MSG_PADRAO = "Olá {nome}, tudo bem? Passando para lembrar da parcela {parcela} do seu contrato, no valor de {valor}, com vencimento em {vencimento}. Qualquer dúvida estou à disposição.";
 const meta = () => !!(process.env.WHATSAPP_PHONE_NUMBER_ID && process.env.WHATSAPP_TOKEN && process.env.WHATSAPP_TEMPLATE);
 export const whatsapp = () => ({
   provedor: gw.ativo() ? "whatsgw" : meta() ? "meta" : null,
@@ -51,7 +50,8 @@ export async function pendentes(hoje = hojeBR()) {
       if (!conf.dias.includes(falta)) continue;
       const telefone = telefoneWhats(cli.telefone);
       const v = { nome: (cli.nome || "").split(" ")[0], parcela: total ? `${it.parcela}/${total}` : "única", valor: BRL.format(it.valor), vencimento: fdata(it.venc), atraso: Math.max(0, -falta) + " dias" };
-      const texto = (String(geral.msg || "").trim() || MSG_PADRAO).replace(/\{(\w+)\}/g, (m, x) => v[x] ?? m);
+      const pr = (c.parcelas || []).find(p => p.n === it.parcela);
+      const texto = k.preenche(k.modeloRota(rota, "cobranca"), { ...v, pixempresa: k.pixRota(rota), multa: k.multaTxt(c, rota, pr), juros: k.jurosTxt(c, rota, pr) });
       itens.push({ chave: `${id}|${it.parcela}|${it.venc}|${falta}`, contratoId: id, clienteId: c.clienteId, nome: cli.nome || "", telefone, falta, ...it, rota, de, texto,
         motivo: cli.semLembrete ? "cliente não quer" : !telefone ? "sem celular válido" : gw.ativo() && !de ? `a rota ${rota || "(sem rota)"} não tem WhatsApp` : null });
     }
