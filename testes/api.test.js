@@ -279,6 +279,12 @@ try {
   confere("administrador dá baixa como perda", (await chama("PATCH", k1, baixa, adm)).status === 200);
   confere("operador não tira da lista de sumidos", (await chama("PATCH", k1, { perda: null }, opc)).status === 403);
   confere("operador ainda mexe no resto do contrato sumido", (await chama("PATCH", k1, { obs: "ligar de novo" }, opc)).status === 200);
+  const nota = { texto: "achamos um endereço novo", em: "2026-02-20", por: "Op" };
+  confere("operador anota e registra a olhada no arquivo morto", (await chama("PATCH", k1, { arquivoNotas: [nota], arquivoVisto: { em: "2026-02-20", por: "Op" } }, opc)).status === 200);
+  confere("operador não apaga nem muda anotação", (await chama("PATCH", k1, { arquivoNotas: [] }, opc)).status === 403 && (await chama("PATCH", k1, { arquivoNotas: [{ ...nota, texto: "x" }] }, opc)).status === 403);
+  confere("anotação vazia ou sem data é recusada", (await chama("PATCH", k1, { arquivoNotas: [nota, { ...nota, texto: " " }] }, opc)).status === 400 && (await chama("PATCH", k1, { arquivoNotas: [nota, { texto: "a" }] }, adm)).status === 400);
+  const adiar = { baixaAviso: { ate: "2026-03-20", em: "2026-02-20", por: "Adm" } };
+  confere("só o administrador adia o aviso de baixa", (await chama("PATCH", k1, adiar, opc)).status === 403 && (await chama("PATCH", k1, adiar, adm)).status === 200);
   confere("administrador volta o sumido para inadimplentes", (await chama("PATCH", k1, { perda: null }, adm)).status === 200);
   confere("operador não exclui contrato", (await chama("DELETE", k1, null, opc)).status === 403);
   confere("operador lança no caixa", (await chama("PUT", "/api/doc/transacoes/t9", { tipo: "entrada", valor: 10, data: "2026-02-10", contratoId: "k1", clienteId: "cx" }, opc)).status === 200);

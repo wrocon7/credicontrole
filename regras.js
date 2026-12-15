@@ -38,7 +38,7 @@ export function proibido(u, op, col, antes, novo, opc = {}) {
     if (!opc.operadorRecebe) return baixa;
   }
   if (col === "contratos" && !antes && temPagamento(novo)) return baixa;
-  const perda = "Só o administrador dá baixa como perda ou tira um contrato da lista de sumidos.";
+  const perda = "Só o administrador dá baixa como perda ou tira um contrato do arquivo morto.";
   if (col === "contratos" && !antes && novo.perda) return perda;
   if (!antes) return null;
   if (col === "transacoes" || col === "avisos") return "Só o administrador altera um lançamento já gravado.";
@@ -47,6 +47,9 @@ export function proibido(u, op, col, antes, novo, opc = {}) {
     if (!opc.operadorRecebe && pagamentos(novo) > pagamentos(antes)) return baixa;
     if (!!novo.cancelado !== !!antes.cancelado) return "Só o administrador cancela ou reativa contratos.";
     if (!igual(antes.perda ?? null, novo.perda ?? null)) return perda;
+    if (!igual(antes.baixaAviso ?? null, novo.baixaAviso ?? null)) return "Só o administrador decide sobre a baixa de um contrato.";
+    const nn = novo.arquivoNotas || [];
+    if ((antes.arquivoNotas || []).some((n, i) => !igual(n, nn[i]))) return "Só o administrador altera ou apaga anotações já gravadas.";
     if (FIXOS_CONTRATO.some(k => !igual(antes[k], novo[k]))) return "Só o administrador altera valor, taxa ou datas de um contrato.";
     if (!igual(antes.comprovante, novo.comprovante)) return "O comprovante do Pix só muda pelo envio do arquivo.";
     const pagos = "Só o administrador estorna ou altera pagamentos já lançados.";
@@ -101,6 +104,11 @@ export function invalido(col, id, d) {
     if (!numero(d.taxa) || d.taxa < 0 || d.taxa > 1000) return "Taxa de juros inválida.";
     if (!dataISO(d.dataContrato)) return "Data do contrato inválida.";
     for (const k of ["multa", "mora"]) if (d[k] != null && (!numero(d[k]) || d[k] < 0)) return "Multa ou mora inválida.";
+    // arquivo morto: anotações e última olhada; aviso de baixa adiado
+    const quem = x => x && typeof x === "object" && dataISO(x.em) && (x.por == null || (typeof x.por === "string" && x.por.length <= 120));
+    if (d.arquivoNotas != null && (!Array.isArray(d.arquivoNotas) || d.arquivoNotas.length > 500 || d.arquivoNotas.some(n => !quem(n) || typeof n.texto !== "string" || !n.texto.trim() || n.texto.length > 1000))) return "Anotação inválida.";
+    if (d.arquivoVisto != null && !quem(d.arquivoVisto)) return "Data da olhada inválida.";
+    if (d.baixaAviso != null && (!quem(d.baixaAviso) || !dataISO(d.baixaAviso.ate))) return "Aviso de baixa inválido.";
     if (d.modalidade === "saldo") {
       if (!dataISO(d.vencimento)) return "Vencimento inválido.";
       if (!Array.isArray(d.movimentos ?? []) || (d.movimentos || []).some(m => !pagamentoOk(m) || typeof m.id !== "string")) return "Pagamento inválido: confira valor e data.";

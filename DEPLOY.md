@@ -336,6 +336,12 @@ O script cria o usuário `volume@teste.local` e grava a senha em `login-volume.t
 - **Painel com filtros (dez/2026):** `ui.dRota` (abas de rota, só admin) e `ui.dPer` (período próprio, começa em "tudo";
   `periodo(k)` e `seletorPeriodo(k, tudo)` aceitam a chave do estado). O período só muda Total emprestado e Total recebido.
   No pré-cadastro repetido, `difDup` mostra chave Pix e telefone novos e "Atualizar no cadastro" grava no cliente aprovado.
+- **Arquivo morto, aviso de baixa e anotações (dez/2026):** "Sumidos" passou a se chamar **Arquivo morto** na tela (no código
+  continuam `perda`, `perdido` e `sumidos`). `paraBaixa(R)` lista ao administrador os contratos atrasados e sem pagamento há
+  `config/geral.diasBaixa` dias (padrão 90), no Painel e em Inadimplentes; "Manter na cobrança" grava
+  `baixaAviso = { ate, em, por }` e cala o aviso por 30 dias. Nada é baixado sozinho. `arquivoNotas = [{ texto, em, por }]` e
+  `arquivoVisto = { em, por }` guardam as anotações e a última olhada (destaque com 15 dias ou mais); o operador só acrescenta.
+  Inadimplentes e Arquivo morto têm abas de rota para o administrador (`ui.inadRota`).
 - **Sumidos / baixa como perda (dez/2026):** `contrato.perda = { em, motivo, por, capital, txs }` — `capital` é o capital em
   aberto na baixa (`capPerda`: `capAberto` no parcelado; valor − capital pago no saldo devedor) e `txs` os ids das
   transações do contrato que já existiam; o que entrar depois é "recuperado" (`depoisPerda`, `recDe`; a parte de capital,

@@ -243,7 +243,7 @@ const abasRota=()=>({todas:"Todas as rotas",...Object.fromEntries(rotas().map(r=
 const meta=(r,k)=>{const m=cfg("metas")||{};return r==="todas"?rotas().reduce((a,x)=>a+(+(m[x]||{})[k]||0),0):+((m[r]||{})[k])||0};
 const lerMetas=f=>{const o={};f.querySelectorAll("[data-meta]").forEach(i=>{const v=+i.value;if(v>0)(o[i.dataset.meta]=o[i.dataset.meta]||{})[i.dataset.k]=r2(v)});return o};
 const mesNome=m=>{const s=parse(m+"-01").toLocaleDateString("pt-BR",{month:"long",year:"numeric"});return s[0].toUpperCase()+s.slice(1)};
-const cfg=k=>{const d={nome:"CrediControle",taxa:20,multaFixa:50,multa:2,mora:0.33,saldoInicial:0,corteDias:1,msg:"Olá {nome}, tudo bem? Passando para lembrar da parcela {parcela} do seu contrato, no valor de {valor}, com vencimento em {vencimento}. Qualquer dúvida estou à disposição."};return S.config[k]??d[k]};
+const cfg=k=>{const d={nome:"CrediControle",taxa:20,multaFixa:50,multa:2,mora:0.33,saldoInicial:0,corteDias:1,diasBaixa:90,msg:"Olá {nome}, tudo bem? Passando para lembrar da parcela {parcela} do seu contrato, no valor de {valor}, com vencimento em {vencimento}. Qualquer dúvida estou à disposição."};return S.config[k]??d[k]};
 // Resumo do contrato para o cliente confirmar: texto padrão (o administrador troca em Configurações) e chave Pix da empresa
 const PIX_EMPRESA="67134829000158",MSG_RESUMO=`Preciso que *LEIA COM ATENÇÃO* e confirme caso esteja de acordo.
 
@@ -379,7 +379,7 @@ function statusBase(c){
   if(ps.some(p=>!quitadaP(p)&&p.venc<t))return "atrasado";
   return "ativo";
 }
-const STP={pendente:["Aguardando Pix","warn"],ativo:["Em dia","ok"],atrasado:["Em atraso","bad"],quitado:["Quitado",""],cancelado:["Cancelado",""],perdido:["Sumido","bad"]};
+const STP={pendente:["Aguardando Pix","warn"],ativo:["Em dia","ok"],atrasado:["Em atraso","bad"],quitado:["Quitado",""],cancelado:["Cancelado",""],perdido:["Arquivo morto","bad"]};
 const pillC=c=>{const [t,k]=STP[statusC(c)];return `<span class="pill ${k}">${t}</span>`};
 // Índice de clientes por id, refeito só quando a lista muda (as listas procuram o cliente de cada linha).
 let cliIdx={l:null,m:null};
@@ -402,20 +402,36 @@ const parcLbl=x=>isSaldo(x.c)?"Saldo":`${x.p.n}/${x.c.parcelas.length}`;
 // Inadimplente = atraso a partir do corte de dias (Configurações) ou contrato marcado à mão, com motivo para o cobrador.
 const corte=()=>Math.max(1,parseInt(cfg("corteDias"))||1);
 const emInad=x=>!!x.c.inad||x.e.atraso>=corte();
+// Para dar baixa: contrato atrasado e sem nenhum pagamento há N dias (Configurações, padrão 90). Só avisa o administrador, que
+// dá a baixa ou mantém na cobrança (baixaAviso.ate: o aviso some e volta depois dessa data).
+const ADIA_BAIXA=30,diasBaixa=()=>Math.max(1,parseInt(cfg("diasBaixa"))||90);
+const adiaBaixa=()=>({ate:addDays(today(),ADIA_BAIXA),em:today(),por:eu().nome||""});
+const ultimoPag=c=>[...(c.movimentos||[]),...(c.parcelas||[]).flatMap(p=>p.pagamentos||[])].map(g=>g.data||"").sort().at(-1)||"";
+function paraBaixa(R="todas"){const t=today(),lim=diasBaixa(),by=new Map();
+  for(const x of abertas())if(x.e.atraso>0&&daRota(x.c,R)&&x.e.atraso>(by.get(x.c.id)?.atraso||0))by.set(x.c.id,{c:x.c,atraso:x.e.atraso});
+  return [...by.values()].map(x=>{const u=ultimoPag(x.c);return {...x,ult:u,dias:u?Math.min(x.atraso,days(u,t)):x.atraso}})
+    .filter(x=>x.dias>=lim&&!(x.c.baixaAviso&&x.c.baixaAviso.ate>t)).sort((a,b)=>b.dias-a.dias)}
+// Arquivo morto: de 15 em 15 dias alguém dá uma olhada. Conta da última olhada (ou da baixa, se ninguém olhou ainda).
+const OLHAR_DIAS=15;
+const semOlhar=c=>Math.max(0,days([c.arquivoVisto?.em||"",c.perda.em].sort().at(-1),today()));
+const olhouPor=c=>c.arquivoVisto&&c.arquivoVisto.em>=c.perda.em?c.arquivoVisto:null;
+const btnsArquivo=c=>`<button class="sm" data-act="anotarArq" data-id="${c.id}">Anotar</button><button class="sm" data-act="olheiArq" data-id="${c.id}">Já olhei</button>`;
+const blocoArquivo=c=>{const l=[...(c.arquivoNotas||[])].reverse(),v=olhouPor(c),ab=statusC(c)==="perdido";if(!ab&&!l.length)return "";
+  return `<section class="panel"><header><h2>Anotações do arquivo morto</h2><span class="muted">${v?`última olhada em ${fdate(v.em)}${v.por?" por "+esc(v.por):""}`:"ninguém olhou ainda"}</span></header><div class="body">${l.length?l.map(n=>`<div style="padding:6px 0;border-bottom:1px solid var(--line)"><div class="muted" style="font-size:12px">${fdate(n.em)}${n.por?" · "+esc(n.por):""}</div><div style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(n.texto)}</div></div>`).join(""):'<p class="muted" style="margin:0">Nenhuma anotação ainda.</p>'}${ab?`<div class="row" style="margin-top:10px">${btnsArquivo(c)}</div>`:""}</div></section>`};
 const bannerInad=c=>c.inad&&!["quitado","cancelado"].includes(statusC(c))?`<div class="banner" style="background:var(--bad-soft);color:var(--bad);margin:0">Marcado como inadimplente em ${fdate(c.inad.em)}: ${esc(c.inad.motivo)}</div>`:"";
 // Sumidos: na baixa como perda, o contrato guarda os lançamentos que já tinha; o que for lançado depois conta como recuperado.
 const depoisPerda=(x,c)=>!!c.perda&&(Array.isArray(c.perda.txs)?!c.perda.txs.includes(x.id):x.data>c.perda.em);
 const capTx=x=>x.categoria==="Pagamento de juros"?0:x.categoria==="Recebimento de parcela"?r2((+x.valor||0)-jurosDaParcela(x)):+x.valor||0;
 const recDe=c=>S.transacoes.filter(x=>x.tipo==="entrada"&&x.contratoId===c.id&&depoisPerda(x,c));
 const capPerda=c=>isSaldo(c)?Math.max(0,r2((+c.valor||0)-extrato(c).capitalPago)):resumoPags(c).capAberto;
-const bannerPerda=c=>c.perda?`<div class="banner" style="background:var(--bad-soft);color:var(--bad);margin:0"><b>Sumido:</b> baixado como perda em ${fdate(c.perda.em)}${c.perda.por?" por "+esc(c.perda.por):""}. Perda de ${money(c.perda.capital)} de capital${(r=>r?` · já recuperado depois: ${money(r)}`:"")(soma(recDe(c),x=>x.valor))}.${c.perda.motivo?" Motivo: "+esc(c.perda.motivo):""}</div>`:"";
+const bannerPerda=c=>c.perda?`<div class="banner" style="background:var(--bad-soft);color:var(--bad);margin:0"><b>Arquivo morto:</b> baixado como perda em ${fdate(c.perda.em)}${c.perda.por?" por "+esc(c.perda.por):""}. Perda de ${money(c.perda.capital)} de capital${(r=>r?` · já recuperado depois: ${money(r)}`:"")(soma(recDe(c),x=>x.valor))}.${c.perda.motivo?" Motivo: "+esc(c.perda.motivo):""}</div>${blocoArquivo(c)}`:"";
 // sumidos com o mesmo CPF (o alerta aparece no pré-cadastro, na ficha do cliente e no contrato novo)
 const cpfDig=x=>String(x?.cpf||"").replace(/\D/g,"");
 function sumidosDoCpf(cpf){const d=String(cpf||"").replace(/\D/g,"");if(d.length<11)return [];
   const ids=new Set(S.clientes.filter(x=>cpfDig(x)===d).map(x=>x.id));return S.contratos.filter(c=>ids.has(c.clienteId)&&statusC(c)==="perdido")}
 const alertaSumido=(cpf,css="")=>{const l=sumidosDoCpf(cpf),d=String(cpf||"").replace(/\D/g,""),fora=d.length===11?S.clientes.filter(x=>x.resumo&&x.situacao==="sumido"&&cpfDig(x)===d):[];
-  if(!l.length&&fora.length)return `<div class="alerta-sumido" style="color:var(--bad);background:var(--bad-soft);border-radius:8px;padding:6px 10px;font-weight:600;font-size:13px;${css}">Atenção: CPF de cliente sumido na ${esc(fora[0].rota||"outra rota")}.</div>`;
-  return l.length?`<div class="alerta-sumido" style="color:var(--bad);background:var(--bad-soft);border-radius:8px;padding:6px 10px;font-weight:600;font-size:13px;${css}">Atenção: CPF de cliente sumido. ${l.length} contrato${l.length>1?"s":""} baixado${l.length>1?"s":""} como perda (${money(soma(l,c=>c.perda.capital))}), desde ${fdate(l.map(c=>c.perda.em).sort()[0])}.</div>`:""};
+  if(!l.length&&fora.length)return `<div class="alerta-sumido" style="color:var(--bad);background:var(--bad-soft);border-radius:8px;padding:6px 10px;font-weight:600;font-size:13px;${css}">Atenção: CPF de cliente no arquivo morto da ${esc(fora[0].rota||"outra rota")}.</div>`;
+  return l.length?`<div class="alerta-sumido" style="color:var(--bad);background:var(--bad-soft);border-radius:8px;padding:6px 10px;font-weight:600;font-size:13px;${css}">Atenção: CPF de cliente no arquivo morto. ${l.length} contrato${l.length>1?"s":""} baixado${l.length>1?"s":""} como perda (${money(soma(l,c=>c.perda.capital))}), desde ${fdate(l.map(c=>c.perda.em).sort()[0])}.</div>`:""};
 // Comprovante do Pix: anexar (foto ou PDF), ver e mandar ao cliente pelo WhatsApp; trocar, só o administrador
 // Ações da ficha num bloco só, em botões, sem texto explicativo. Confirmar Pix só para o administrador.
 const blocoAcoes=c=>{const k=c.comprovante,ch=cli(c.clienteId).chavePix,adm=souAdmin(),pend=c.pendente&&!c.cancelado;
@@ -502,7 +518,7 @@ const short=v=>v>=1e6?"R$ "+(v/1e6).toLocaleString("pt-BR",{maximumFractionDigit
 /* ---------- views ---------- */
 const TITLES={dashboard:"Painel",precadastro:"Pré-cadastro",clientes:"Clientes",geral:"Clientes geral",contratos:"Contratos",inadimplentes:"Inadimplentes",cobrancas:"Cobranças",caixa:"Caixa e transações",relatorios:"Relatórios",ajustes:"Configurações"};
 const LOTE_LINHAS=200; // listas longas mostram as primeiras linhas e um botão "mostrar mais": desenhar milhares trava a tela
-const ui={dRota:"todas",dPer:{tipo:"tudo",mes:today().slice(0,7),de:"",ate:""},cobRota:"todas",cliQ:"",geralQ:"",geralMax:LOTE_LINHAS,cliSt:"todos",conQ:"",conSt:"todos",conRota:"todas",cobTab:"lembretes",inadTab:"inad",cliRota:"",cxRota:"todas",relRota:"todas",relTab:"resumo",per:{tipo:"mes",mes:today().slice(0,7),de:"",ate:""},cliMax:LOTE_LINHAS,conMax:LOTE_LINHAS};
+const ui={dRota:"todas",dPer:{tipo:"tudo",mes:today().slice(0,7),de:"",ate:""},cobRota:"todas",cliQ:"",geralQ:"",geralMax:LOTE_LINHAS,cliSt:"todos",conQ:"",conSt:"todos",conRota:"todas",cobTab:"lembretes",inadTab:"inad",inadRota:"todas",cliRota:"",cxRota:"todas",relRota:"todas",relTab:"resumo",per:{tipo:"mes",mes:today().slice(0,7),de:"",ate:""},cliMax:LOTE_LINHAS,conMax:LOTE_LINHAS};
 function corta(list,chave){
   const tot=list.length,lim=ui[chave];
   return {vis:tot>lim?list.slice(0,lim):list,resto:tot>lim?`<div class="empty" style="padding:14px 20px">Mostrando ${lim} de ${tot}. <button class="sm" data-act="mais" data-k="${chave}">Mostrar mais ${LOTE_LINHAS}</button> Ou refine a busca.</div>`:""};
@@ -571,7 +587,8 @@ VIEWS.dashboard=()=>{
   const emptyNote=!S.contratos.length?`<div class="panel" style="margin-bottom:14px"><div class="empty"><b>Sua carteira ainda está vazia</b>Cadastre um cliente e crie o primeiro contrato. Os indicadores abaixo se preenchem sozinhos.</div></div>`:"";
   const filtros=`${adm&&rotas().length?`<div class="toolbar"><div class="tabs">${tabs("dRota",abasD)}</div></div>`:""}<div class="toolbar">${seletorPeriodo("dPer",true)}<span class="muted" style="margin-left:auto">${esc(adm?abasD[R]:eu().rota||"Minha rota")} · ${esc(P.nome)}${tudo?"":" · saldo e atrasos de hoje"}</span></div>`;
   const noP=tudo?"":" · "+P.nome;
-  return `${filtros}${emptyNote}<div class="kpis">
+  const nBx=adm?paraBaixa(R).length:0,avBaixa=nBx?`<div class="banner" style="margin:0 0 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span><b>${nBx} contrato${nBx>1?"s":""} para dar baixa:</b> ${diasBaixa()} dias ou mais sem pagar.</span><button class="sm" data-act="verBaixas" style="margin-left:auto">Ver</button></div>`:"";
+  return `${filtros}${emptyNote}${avBaixa}<div class="kpis">
     ${kpi("Total emprestado",money(totalEmp),`${emp.length} contrato${emp.length===1?"":"s"}${noP}`)}
     ${kpi("Total recebido",money(recebido),tudo?`${quit} contrato${quit===1?"":"s"} quitado${quit===1?"":"s"}`:P.nome)}
     ${kpi("Saldo a receber",money(saldo),`${ativos.length} contratos ativos`)}
@@ -596,7 +613,7 @@ function cliRows(list){
   const {vis,resto}=corta(list,"cliMax");
   return `<div class="tbl"><table><thead><tr><th>Nome</th><th>CPF</th><th>RG</th><th>Telefone</th><th>Rota</th><th>Situação</th><th class="num">Contratos</th><th class="num">Saldo devedor</th></tr></thead><tbody>${vis.map(c=>{
     const cs=conDe(c.id).filter(k=>!k.cancelado&&!k.pendente),sd=cs.reduce((a,k)=>a+saldoContrato(k),0),at=cs.some(k=>statusC(k)==="atrasado"),sum=cs.some(k=>statusC(k)==="perdido"),outra=!daMinhaRota(c);
-    const st=c.status==="pre"?'<span class="pill warn">Pré-cadastro</span>':c.status==="bloqueado"?'<span class="pill bad">Bloqueado</span>':sum?'<span class="pill bad">Sumido</span>':at?'<span class="pill bad">Em atraso</span>':'<span class="pill ok">Ativo</span>';
+    const st=c.status==="pre"?'<span class="pill warn">Pré-cadastro</span>':c.status==="bloqueado"?'<span class="pill bad">Bloqueado</span>':sum?'<span class="pill bad">Arquivo morto</span>':at?'<span class="pill bad">Em atraso</span>':'<span class="pill ok">Ativo</span>';
     return `<tr class="click" data-act="verCliente" data-id="${c.id}"><td><b>${esc(c.nome)}</b>${ex(c)}</td><td>${esc(c.cpf||"—")}</td><td>${esc(c.rg||"—")}</td><td>${esc(c.telefone||"—")}</td><td>${esc(c.rota||"—")}</td><td>${st}</td><td class="num">${outra?"—":cs.length}</td><td class="num">${outra?'<span class="muted">outra rota</span>':money(sd)}</td></tr>`}).join("")}</tbody></table></div>${resto}`;
 }
 VIEWS.clientes=()=>{
@@ -614,7 +631,7 @@ VIEWS.clientes=()=>{
 };
 // Clientes geral: todos os clientes aprovados, de todas as rotas, só com nome, CPF, rota e situação. Para o operador, os de
 // outras rotas chegam do servidor só com esses dados (resumo) e não abrem.
-const SIT_G={ativo:["Ativo","ok"],inativo:["Inativo",""],bloqueado:["Bloqueado","bad"],sumido:["Sumido","bad"]};
+const SIT_G={ativo:["Ativo","ok"],inativo:["Inativo",""],bloqueado:["Bloqueado","bad"],sumido:["Arquivo morto","bad"]};
 function situacaoCli(c){if(c.resumo)return c.situacao||"inativo";if(c.status==="bloqueado")return "bloqueado";
   const st=conDe(c.id).filter(k=>!k.cancelado).map(statusC);return st.includes("perdido")?"sumido":st.some(x=>x!=="quitado"&&x!=="cancelado")?"ativo":"inativo"}
 VIEWS.geral=()=>{
@@ -645,7 +662,7 @@ function pagoEJuros(c){
 // Aba Geral: contratos agrupados pelo vencimento da próxima parcela em aberto (as mesmas faixas da tela de Cobranças).
 // Quitados e cancelados vão para o fim, fechados até a pessoa clicar no título.
 const ORDEM_G=["atrasado","hoje","semana","mes","adiante","pendente","perdido","quitado","cancelado"],
-  NOME_G={atrasado:"Atrasados",hoje:"Vencem hoje",semana:"Próximos 7 dias",mes:"Restante do mês",adiante:"Mais adiante",pendente:"Aguardando Pix",perdido:"Sumidos (baixa como perda)",quitado:"Quitados",cancelado:"Cancelados"},
+  NOME_G={atrasado:"Atrasados",hoje:"Vencem hoje",semana:"Próximos 7 dias",mes:"Restante do mês",adiante:"Mais adiante",pendente:"Aguardando Pix",perdido:"Arquivo morto (baixa como perda)",quitado:"Quitados",cancelado:"Cancelados"},
   FECHA_G=["perdido","quitado","cancelado"];
 function proxVencs(){const m={};for(const x of abertas())if(!m[x.c.id]||x.p.venc<m[x.c.id].p.venc)m[x.c.id]=x;return m}
 function grupoC(c,px,t){const s=statusC(c);if(["cancelado","quitado","pendente","perdido"].includes(s))return s;
@@ -684,21 +701,30 @@ VIEWS.contratos=()=>{
   return `<div class="toolbar"><input type="search" id="conQ" placeholder="Buscar por cliente" value="${esc(ui.conQ)}" aria-label="Buscar contratos"><div class="tabs">${tabs("conSt",{todos:"Geral ("+daR.length+")",pendente:"Aguardando Pix"+(nPend?` (${nPend})`:"")})}</div></div>
   ${adm&&rotas().length?`<div class="toolbar"><div class="tabs">${tabs("conRota",abasN)}</div></div>`:""}<section class="panel">${conRows(l,ui.conSt==="todos",ui.conSt==="pendente")}</section>`;
 };
-function viewSumidos(){
-  const l=S.contratos.filter(c=>statusC(c)==="perdido").map(c=>{const r=recDe(c);return {c,cl:cli(c.clienteId),rec:soma(r,x=>x.valor),recCap:soma(r,capTx),dias:Math.max(0,days(c.perda.em,today()))}}).sort((a,b)=>b.c.perda.em.localeCompare(a.c.perda.em));
+function viewSumidos(R="todas"){
+  const l=S.contratos.filter(c=>statusC(c)==="perdido"&&daRota(c,R)).map(c=>{const r=recDe(c);return {c,cl:cli(c.clienteId),rec:soma(r,x=>x.valor),recCap:soma(r,capTx),dias:Math.max(0,days(c.perda.em,today())),sem:semOlhar(c)}}).sort((a,b)=>(b.sem>=OLHAR_DIAS)-(a.sem>=OLHAR_DIAS)||b.c.perda.em.localeCompare(a.c.perda.em));
+  const olhar=l.filter(x=>x.sem>=OLHAR_DIAS).length;
   const nota=`<p class="muted" style="margin-top:0">Contratos que o administrador baixou como perda. Não entram na cobrança, no saldo a receber nem na taxa de inadimplência; a perda conta na Rentabilidade do mês da baixa. Pagamento que chegar depois conta como recuperado e entra todo no lucro do mês em que chegar.</p>`;
-  if(!l.length)return nota+`<section class="panel"><div class="empty"><b>Nenhum cliente sumido</b>Para baixar um contrato atrasado como perda, abra o contrato e use “Dar baixa como perda” (só o administrador).</div></section>`;
+  if(!l.length)return nota+`<section class="panel"><div class="empty"><b>Nenhum contrato no arquivo morto</b>Para baixar um contrato atrasado como perda, abra o contrato e use “Dar baixa como perda” (só o administrador).</div></section>`;
   const perda=soma(l,x=>x.c.perda.capital),rec=soma(l,x=>x.rec);
-  return nota+`<div class="kpis">${kpi("Clientes sumidos",new Set(l.map(x=>x.c.clienteId)).size,l.length+" contrato"+(l.length>1?"s":""))}${kpi("Valor perdido",money(perda),"capital em aberto na baixa","bad")}${kpi("Recuperado depois",money(rec),"pagamentos após a baixa",rec?"ok":"")}${(v=>kpi("Resultado",money(v),"recuperado − perdido",v<0?"bad":v>0?"ok":""))(r2(rec-perda))}</div>
-  <section class="panel"><div class="tbl"><table><thead><tr><th>Cliente</th><th>Rota</th><th>Telefone</th><th>Baixa em</th><th class="num">Dias</th><th class="num">Valor perdido</th><th class="num">Recuperado</th><th>Motivo</th><th></th></tr></thead><tbody>${l.map(x=>{const tel=telWa(x.cl.telefone);return `<tr><td><b>${esc(x.cl.nome)}</b>${ex(x.c)}</td><td>${esc(rotaDoc(x.c)||"—")}</td><td>${esc(x.cl.telefone||"—")}</td><td>${fdate(x.c.perda.em)}${x.c.perda.por?`<div class="muted" style="font-size:12px">por ${esc(x.c.perda.por)}</div>`:""}</td><td class="num">${x.dias}</td><td class="num" style="color:var(--bad)">${money(x.c.perda.capital)}</td><td class="num" style="color:var(${x.rec?"--ok":"--fg"})">${money(x.rec)}</td><td style="white-space:normal;min-width:160px">${esc(x.c.perda.motivo||"—")}</td><td><div class="row"><button class="sm pri" data-act="verContrato" data-id="${x.c.id}">Abrir</button>${tel?`<a class="btn sm" href="https://wa.me/${tel}" target="_blank" rel="noopener">WhatsApp</a>`:""}</div></td></tr>`}).join("")}</tbody></table></div></section>`;
+  return nota+`<div class="kpis">${kpi("Clientes no arquivo",new Set(l.map(x=>x.c.clienteId)).size,l.length+" contrato"+(l.length>1?"s":""))}${kpi("Valor perdido",money(perda),"capital em aberto na baixa","bad")}${kpi("Recuperado depois",money(rec),"pagamentos após a baixa",rec?"ok":"")}${(v=>kpi("Resultado",money(v),"recuperado − perdido",v<0?"bad":v>0?"ok":""))(r2(rec-perda))}</div>
+  ${olhar?`<div class="banner" style="margin:0 0 14px"><b>${olhar} contrato${olhar>1?"s":""}</b> há ${OLHAR_DIAS} dias ou mais sem ninguém olhar. Depois de procurar notícia do cliente, clique em Anotar ou em Já olhei.</div>`:""}<section class="panel"><div class="tbl"><table><thead><tr><th>Cliente</th><th>Rota</th><th>Telefone</th><th>Baixa em</th><th>Última olhada</th><th class="num">Valor perdido</th><th class="num">Recuperado</th><th>Motivo e anotações</th><th></th></tr></thead><tbody>${l.map(x=>{const tel=telWa(x.cl.telefone);return `<tr><td><b>${esc(x.cl.nome)}</b>${ex(x.c)}</td><td>${esc(rotaDoc(x.c)||"—")}</td><td>${esc(x.cl.telefone||"—")}</td><td><div>${fdate(x.c.perda.em)}<div class="muted" style="font-size:12px">há ${x.dias} dia${x.dias===1?"":"s"}${x.c.perda.por?" · "+esc(x.c.perda.por):""}</div></div></td><td><div>${(v=>v?`${fdate(v.em)}${v.por?`<div class="muted" style="font-size:12px">${esc(v.por)}</div>`:""}`:'<span class="muted">Ninguém ainda</span>')(olhouPor(x.c))}${x.sem>=OLHAR_DIAS?`<div><span class="pill warn">${x.sem} dias sem olhar</span></div>`:""}</div></td><td class="num" style="color:var(--bad)">${money(x.c.perda.capital)}</td><td class="num" style="color:var(${x.rec?"--ok":"--fg"})">${money(x.rec)}</td><td style="white-space:normal;min-width:160px"><div>${esc(x.c.perda.motivo||"—")}${(n=>n?`<div class="muted" style="font-size:12px;overflow-wrap:anywhere">${fdate(n.em)}: ${esc(n.texto.length>120?n.texto.slice(0,120)+"…":n.texto)}</div>`:"")((x.c.arquivoNotas||[]).at(-1))}</div></td><td><div class="row"><button class="sm pri" data-act="verContrato" data-id="${x.c.id}">Abrir</button>${btnsArquivo(x.c)}${tel?`<a class="btn sm" href="https://wa.me/${tel}" target="_blank" rel="noopener">WhatsApp</a>`:""}</div></td></tr>`}).join("")}</tbody></table></div></section>`;
 }
 VIEWS.inadimplentes=()=>{
-  const nSum=S.contratos.filter(c=>statusC(c)==="perdido").length;
-  const abasI=`<div class="toolbar"><div class="tabs">${tabs("inadTab",{inad:"Inadimplentes",sumidos:"Sumidos"+(nSum?` (${nSum})`:"")})}</div></div>`;
-  return abasI+(ui.inadTab==="sumidos"?viewSumidos():viewInad());
+  // rota: só o administrador escolhe (o operador já recebe só a dele); vale para as duas abas
+  const adm=souAdmin(),ar=adm?abasRota():null;if(adm&&!ar[ui.inadRota])ui.inadRota="todas";
+  const R=adm?ui.inadRota:"todas",morto=ui.inadTab==="sumidos",per=S.contratos.filter(c=>statusC(c)==="perdido");
+  const base=morto?per:[...new Set(abertas().filter(emInad).map(x=>x.c))],nSum=per.filter(c=>daRota(c,R)).length;
+  const abasN=adm?Object.fromEntries(Object.entries(ar).map(([k,n])=>[k,n,base.filter(c=>daRota(c,k)).length]).filter(([k,,q])=>k!=="sem rota"||q).map(([k,n,q])=>[k,`${n} (${q})`])):null;
+  if(adm&&!abasN[R]){ui.inadRota="todas";return VIEWS.inadimplentes()}
+  const abasI=`<div class="toolbar"><div class="tabs">${tabs("inadTab",{inad:"Inadimplentes",sumidos:"Arquivo morto"+(nSum?` (${nSum})`:"")})}</div></div>${adm&&rotas().length?`<div class="toolbar"><div class="tabs">${tabs("inadRota",abasN)}</div></div>`:""}`;
+  return abasI+(morto?viewSumidos(R):painelBaixa(R)+viewInad(R));
 };
-function viewInad(){
-  const at=abertas().filter(emInad),by={},cd=corte(),hoje=x=>isSaldo(x.c)?x.p.valor:x.e.devido; // saldo: o de hoje, não o projetado até o vencimento
+// aviso ao administrador: quem passou dos dias sem pagar, para dar baixa ou manter na cobrança
+function painelBaixa(R){if(!souAdmin())return "";const l=paraBaixa(R),lim=diasBaixa();if(!l.length)return "";
+  return `<section class="panel" style="margin-bottom:14px;border-color:var(--warn)"><header><h2>Para dar baixa (${l.length})</h2><span class="muted">${lim} dias ou mais sem pagar: dê a baixa ou mantenha na cobrança</span></header><div class="tbl"><table><thead><tr><th>Cliente</th><th>Rota</th><th>Último pagamento</th><th class="num">Dias sem pagar</th><th class="num">Capital em aberto</th><th></th></tr></thead><tbody>${l.map(x=>`<tr><td><b>${esc(cli(x.c.clienteId).nome)}</b>${ex(x.c)}</td><td>${esc(rotaDoc(x.c)||"—")}</td><td>${x.ult?fdate(x.ult):"Nunca pagou"}</td><td class="num"><span class="pill bad">${x.dias}</span></td><td class="num"><b>${money(capPerda(x.c))}</b></td><td><div class="row"><button class="sm" data-act="verContrato" data-id="${x.c.id}">Abrir</button><button class="sm" data-act="manterCob" data-id="${x.c.id}">Manter na cobrança</button><button class="sm danger" data-act="baixaPerda" data-id="${x.c.id}">Dar baixa</button></div></td></tr>`).join("")}</tbody></table></div></section>`}
+function viewInad(R="todas"){
+  const at=abertas().filter(x=>emInad(x)&&daRota(x.c,R)),by={},cd=corte(),hoje=x=>isSaldo(x.c)?x.p.valor:x.e.devido; // saldo: o de hoje, não o projetado até o vencimento
   for(const x of at){(by[x.c.clienteId]=by[x.c.clienteId]||[]).push(x)}
   const rows=Object.entries(by).map(([cid,xs])=>({c:cli(cid),xs,tot:xs.reduce((a,x)=>a+hoje(x),0),max:Math.max(...xs.map(x=>x.e.atraso)),mot:[...new Set(xs.filter(x=>x.c.inad).map(x=>x.c.inad.motivo))]})).sort((a,b)=>b.max-a.max);
   const tot=rows.reduce((a,r)=>a+r.tot,0);
@@ -845,7 +871,7 @@ RELV.fechamento=(R,P,abas)=>{
   ${porRota.length?painel("Fechamento por rota",P.nome,tabela(["Rota","#Saldo anterior","#Entradas","#Multas (nas entradas)","#Saídas","#Resultado","#Saldo final"],porRota,"")):""}
   ${(l=>painel("Multas e juros de atraso recebidos",money(somaMulta(l)),tabela(["Data","Cliente","Rota","Forma","#Recebido","#Multa e atraso"],l.map(x=>`<tr><td>${fdate(x.data)}</td><td><b>${esc(cli(x.clienteId).nome)}</b></td><td>${esc(rotaDoc(x)||"—")}</td><td>${esc(x.forma||"—")}</td><td class="num">${money(x.valor)}</td><td class="num"><b>${money(x.multa)}</b></td></tr>`),"Nenhuma multa recebida no período.",`<tr><td><b>Total</b></td><td></td><td></td><td></td><td></td><td class="num"><b>${money(somaMulta(l))}</b></td></tr>`)))(tx.filter(x=>x.tipo==="entrada"&&x.multa>0).sort((a,b)=>a.data.localeCompare(b.data)))}
   ${painel("Por forma de pagamento",P.nome,tabela(["Forma","#Lançamentos","#Entradas","#Saídas","#Resultado"],formas.map(f=>`<tr><td>${esc(f.k)}</td><td class="num">${f.n}</td><td class="num" style="color:var(--ok)">${money(f.e)}</td><td class="num" style="color:var(--bad)">${money(f.s)}</td><td class="num"><b>${money(f.e-f.s)}</b></td></tr>`),"Nada no período."))}
-  ${(n=>n.baixas.length||n.recSum.length?`<div class="kpis">${kpi("Perdas (sumidos)",money(n.perdas),n.baixas.length+" baixa"+(n.baixas.length===1?"":"s")+" · fora do caixa",n.perdas?"bad":"")}${kpi("Recuperado dos sumidos",money(n.recuperado),"já está nas entradas acima · entra todo no lucro",n.recuperado?"ok":"")}</div>${painelPerdas(n,P)}`:"")(numsRel(R,P))}
+  ${(n=>n.baixas.length||n.recSum.length?`<div class="kpis">${kpi("Perdas (arquivo morto)",money(n.perdas),n.baixas.length+" baixa"+(n.baixas.length===1?"":"s")+" · fora do caixa",n.perdas?"bad":"")}${kpi("Recuperado do arquivo morto",money(n.recuperado),"já está nas entradas acima · entra todo no lucro",n.recuperado?"ok":"")}</div>${painelPerdas(n,P)}`:"")(numsRel(R,P))}
   ${painel("Movimento por dia","só os dias com lançamento",tabela(["Dia","#Lançamentos","#Entradas","#Saídas","#Resultado do dia","#Saldo acumulado"],dias.map(d=>{acc=r2(acc+d.e-d.s);return `<tr><td>${fdate(d.k)}</td><td class="num">${d.n}</td><td class="num" style="color:var(--ok)">${money(d.e)}</td><td class="num" style="color:var(--bad)">${money(d.s)}</td><td class="num">${money(d.e-d.s)}</td><td class="num"><b>${money(acc)}</b></td></tr>`}),"Nada no período."))}`;
 };
 RELV.metas=(R,P,abas)=>{
@@ -880,18 +906,18 @@ RELV.carteira=(R,P,abas)=>{
   ${painel("Maiores saldos","os 15 contratos com mais saldo a receber",tabela(["Cliente","Rota","Modalidade","Vencimento","#Atraso","#Saldo hoje"],top.map(x=>`<tr class="click" data-act="verContrato" data-id="${x.c.id}"><td>${esc(cli(x.c.clienteId).nome)}</td><td>${esc(rotaDoc(x.c)||"—")}</td><td>${esc(MOD[x.c.modalidade]||"—")}</td><td>${fdate(isSaldo(x.c)?x.c.vencimento:(x.c.parcelas||[]).find(p=>!quitadaP(p))?.venc)}</td><td class="num" style="color:var(${x.a?"--bad":"--fg"})">${x.a?x.a+" dias":"em dia"}</td><td class="num"><b>${money(x.s)}</b></td></tr>`),"Nenhum contrato ativo."))}`;
 };
 // baixas como perda e recebimentos de sumidos no período (Rentabilidade e Fechamento)
-const painelPerdas=(n,P)=>n.baixas.length||n.recSum.length?painel("Sumidos: perdas e recuperados",P.nome+" · não mexe no caixa",tabela(["Data","Cliente","Rota","Movimento","#Valor"],[...n.baixas.map(c=>({d:c.perda.em,h:`<tr class="click" data-act="verContrato" data-id="${c.id}"><td>${fdate(c.perda.em)}</td><td><b>${esc(cli(c.clienteId).nome)}</b></td><td>${esc(rotaDoc(c)||"—")}</td><td>Baixa como perda${c.perda.motivo?`<div class="muted" style="font-size:12px;white-space:normal">${esc(c.perda.motivo)}</div>`:""}</td><td class="num" style="color:var(--bad)">− ${money(c.perda.capital)}</td></tr>`})),...n.recSum.map(x=>({d:x.data,h:`<tr><td>${fdate(x.data)}</td><td><b>${esc(cli(x.clienteId).nome)}</b></td><td>${esc(rotaDoc(x)||"—")}</td><td>Recuperado (pagamento depois da baixa)<div class="muted" style="font-size:12px">entra todo no lucro do mês</div></td><td class="num" style="color:var(--ok)">+ ${money(x.valor)}</td></tr>`}))].sort((a,b)=>a.d.localeCompare(b.d)).map(o=>o.h),"",`<tr><td><b>Resultado dos sumidos</b></td><td></td><td></td><td></td><td class="num"><b>${money(r2(n.recuperado-n.perdas))}</b></td></tr>`)):"";
+const painelPerdas=(n,P)=>n.baixas.length||n.recSum.length?painel("Arquivo morto: perdas e recuperados",P.nome+" · não mexe no caixa",tabela(["Data","Cliente","Rota","Movimento","#Valor"],[...n.baixas.map(c=>({d:c.perda.em,h:`<tr class="click" data-act="verContrato" data-id="${c.id}"><td>${fdate(c.perda.em)}</td><td><b>${esc(cli(c.clienteId).nome)}</b></td><td>${esc(rotaDoc(c)||"—")}</td><td>Baixa como perda${c.perda.motivo?`<div class="muted" style="font-size:12px;white-space:normal">${esc(c.perda.motivo)}</div>`:""}</td><td class="num" style="color:var(--bad)">− ${money(c.perda.capital)}</td></tr>`})),...n.recSum.map(x=>({d:x.data,h:`<tr><td>${fdate(x.data)}</td><td><b>${esc(cli(x.clienteId).nome)}</b></td><td>${esc(rotaDoc(x)||"—")}</td><td>Recuperado (pagamento depois da baixa)<div class="muted" style="font-size:12px">entra todo no lucro do mês</div></td><td class="num" style="color:var(--ok)">+ ${money(x.valor)}</td></tr>`}))].sort((a,b)=>a.d.localeCompare(b.d)).map(o=>o.h),"",`<tr><td><b>Resultado do arquivo morto</b></td><td></td><td></td><td></td><td class="num"><b>${money(r2(n.recuperado-n.perdas))}</b></td></tr>`)):"";
 RELV.rentabilidade=(R,P,abas)=>{const n=numsRel(R,P),lucro=lucroDe(n);
   const linha=(nome,x,act="")=>{const l=lucroDe(x);return `<tr${act}><td><b>${esc(nome)}</b></td><td class="num">${money(x.vendas)}</td><td class="num">${x.novos.length}</td><td class="num">${x.vendas?(x.taxaMedia).toLocaleString("pt-BR",{maximumFractionDigits:2})+"%":"—"}</td><td class="num" style="color:var(--ok)">${money(x.jurosTot)}</td><td class="num">${money(x.descontos)}</td><td class="num" style="color:var(--bad)">${money(x.desp)}</td><td class="num" style="color:var(${x.perdas?"--bad":"--fg"})">${money(r2(x.perdas-x.recCap))}</td><td class="num"><b style="color:var(${l<0?"--bad":"--fg"})">${money(l)}</b></td><td class="num">${money(x.capitalTot)}</td></tr>`};
   const porRota=R==="todas"?rotasComDados(abas,k=>S.contratos.some(c=>daRota(c,k))||S.transacoes.some(x=>daRota(x,k))).map(k=>linha(abas[k],numsRel(k,P),` class="click" data-act="tab" data-k="relRota" data-v="${esc(k)}"`)):[];
   const mods=Object.entries(MOD).map(([k,nm])=>{const l=n.novos.filter(c=>c.modalidade===k),v=soma(l,c=>c.valor);return {nm,n:l.length,v,t:v?soma(l,c=>c.valor*c.taxa)/v:0}}).filter(x=>x.n);
   return `<div class="kpis">${kpi("Emprestado",money(n.vendas),n.novos.length+" contratos · ticket médio "+money(n.novos.length?n.vendas/n.novos.length:0))}${kpi("Taxa média",n.vendas?n.taxaMedia.toLocaleString("pt-BR",{maximumFractionDigits:2})+"%":"—","ponderada pelo valor emprestado")}${kpi("Juros recebidos",money(n.jurosTot),n.jurosParc?"inclui "+money(n.jurosParc)+" de juros nas parcelas":"pagamentos de juros")}${kpi("Lucro do período",money(lucro),"juros recebidos − despesas − perdas",lucro<0?"bad":"")}</div>
   <div class="kpis">${kpi("Capital recuperado",money(n.capitalTot),"capital devolvido pelos clientes")}${kpi("Capital novo na rua",money(n.vendas-n.capitalTot),"emprestado − capital recuperado",n.vendas-n.capitalTot<0?"":"")}${kpi("Descontos concedidos",money(n.descontos),"juros perdoados ao receber ou quitar")}${kpi("Despesas",money(n.desp),"lançamentos fora de contrato")}</div>
-  <div class="kpis">${kpi("Perdas (sumidos)",money(n.perdas),n.baixas.length+" baixa"+(n.baixas.length===1?"":"s")+" como perda no período",n.perdas?"bad":"")}${kpi("Recuperado dos sumidos",money(n.recuperado),"entra todo no lucro do mês em que chegou",n.recuperado?"ok":"")}${(v=>kpi("Resultado dos sumidos",money(v),"recuperado − perdas · já está no lucro",v<0?"bad":v>0?"ok":""))(r2(n.recuperado-n.perdas))}</div>
+  <div class="kpis">${kpi("Perdas (arquivo morto)",money(n.perdas),n.baixas.length+" baixa"+(n.baixas.length===1?"":"s")+" como perda no período",n.perdas?"bad":"")}${kpi("Recuperado do arquivo morto",money(n.recuperado),"entra todo no lucro do mês em que chegou",n.recuperado?"ok":"")}${(v=>kpi("Resultado do arquivo morto",money(v),"recuperado − perdas · já está no lucro",v<0?"bad":v>0?"ok":""))(r2(n.recuperado-n.perdas))}</div>
   ${painel(R==="todas"?"Por rota":"Resumo da rota",P.nome,tabela(["Rota","#Emprestado","#Contratos","#Taxa média","#Juros recebidos","#Descontos","#Despesas","#Perdas","#Lucro","#Capital recuperado"],porRota.length?porRota:[linha(abas[R],n)],"",porRota.length?linha("Total",n):""))}
   ${painel("Vendas por modalidade",P.nome,tabela(["Modalidade","#Contratos","#Emprestado","#Taxa média"],mods.map(m=>`<tr><td>${esc(m.nm)}</td><td class="num">${m.n}</td><td class="num">${money(m.v)}</td><td class="num">${m.t.toLocaleString("pt-BR",{maximumFractionDigits:2})}%</td></tr>`),"Nenhum contrato novo neste período."))}
   ${painelPerdas(n,P)}
-  <p class="muted" style="margin:0">Perdas = capital em aberto dos contratos baixados como perda (sumidos) no período; o capital que esses clientes pagarem depois volta e reduz a perda. Nos contratos parcelados, cada parcela recebida é dividida entre juros e capital na mesma proporção do contrato (juros totais ÷ total das parcelas); multa e mora pagas contam como juros.</p>`;
+  <p class="muted" style="margin:0">Perdas = capital em aberto dos contratos baixados como perda (arquivo morto) no período; o capital que esses clientes pagarem depois volta e reduz a perda. Nos contratos parcelados, cada parcela recebida é dividida entre juros e capital na mesma proporção do contrato (juros totais ÷ total das parcelas); multa e mora pagas contam como juros.</p>`;
 };
 RELV.comparativo=(R,P)=>{
   const fim=P.ate.slice(0,7),meses=[];for(let i=11;i>=0;i--){const m=addMonths(fim+"-01",-i).slice(0,7);meses.push({m,x:numsRel(R,{de:m+"-01",ate:fimMes(m)})})}
@@ -925,6 +951,7 @@ VIEWS.ajustes=()=>`${pedeZapEstado()}<section class="panel"><header><h2>Configur
   <label class="f">Multa por atraso sugerida (R$)<input name="multaFixa" type="number" step="0.01" min="0" value="${cfg("multaFixa")}"><span class="muted" style="font-weight:400">Já vem preenchida ao receber ou cobrar uma parcela atrasada; quem recebe pode mudar. 0 deixa o campo vazio. Se mudar, mude também na mensagem do resumo.</span></label>
   <label class="f">Juros por dia de atraso (% da parcela)<input name="mora" id="cfgMora" type="number" step="0.001" min="0" value="${cfg("mora")}"><span class="muted" style="font-weight:400">Contratos novos já nascem com ele e calculam sozinhos. Nos que estão com 0%, ele vem como sugestão junto com a multa.</span></label>
   <label class="f">Dias de atraso para entrar em Inadimplentes<input name="corteDias" id="cfgCorte" type="number" step="1" min="1" value="${corte()}"><span class="muted" style="font-weight:400">Contratos marcados à mão entram antes disso.</span></label>
+  <label class="f">Dias sem pagar para avisar a baixa<input name="diasBaixa" type="number" step="1" min="1" value="${diasBaixa()}"><span class="muted" style="font-weight:400">O administrador vê o aviso e decide. Nada é baixado sozinho.</span></label>
   <label class="f full">Mensagem de cobrança<textarea name="msg" id="cfgMsg">${esc(cfg("msg"))}</textarea><span class="muted" style="font-weight:400">Use {nome}, {parcela}, {valor}, {vencimento} e {atraso}.</span></label>
   <label class="f full">Mensagem do resumo do contrato<textarea name="msgResumo" style="min-height:260px">${esc(cfg("msgResumo")||MSG_RESUMO)}</textarea><span class="muted" style="font-weight:400">Use {nome}, {valor}, {pix} (chave do cliente), {opcao} (Parcelado ou Pagamento único), {parcelas}, {total} e {pixempresa}. Vazio volta ao texto padrão.</span></label>
   <label class="f full">Texto de privacidade do formulário público<textarea name="avisoPrivacidade" id="cfgAviso" placeholder="Deixe vazio para usar o texto padrão">${esc(cfg("avisoPrivacidade")||"")}</textarea></label>
@@ -1414,12 +1441,20 @@ function estornarSaldo(cid){
 }
 function formBaixaPerda(cid){
   const c=S.contratos.find(x=>x.id===cid);if(!c)return;const cap=capPerda(c);
-  openModal(`<h3>Dar baixa como perda</h3><div class="muted">${esc(cli(c.clienteId).nome)} vai para a lista de Sumidos, em Inadimplentes. O contrato sai da cobrança, do saldo a receber e da taxa de inadimplência, e a perda de <b>${money(cap)}</b> (o capital em aberto) entra na Rentabilidade do mês da baixa. Nada é lançado no caixa. Se o cliente pagar depois, o valor conta como recuperado e entra todo no lucro do mês em que chegar.</div>
+  openModal(`<h3>Dar baixa como perda</h3><div class="muted">${esc(cli(c.clienteId).nome)} vai para o Arquivo morto, em Inadimplentes. O contrato sai da cobrança, do saldo a receber e da taxa de inadimplência, e a perda de <b>${money(cap)}</b> (o capital em aberto) entra na Rentabilidade do mês da baixa. Nada é lançado no caixa. Se o cliente pagar depois, o valor conta como recuperado e entra todo no lucro do mês em que chegar.</div>
   <form id="fPerda" class="form"><label class="f">Data da baixa<input name="em" type="date" required value="${today()}" max="${today()}"></label>
   <label class="f full">Motivo<textarea name="motivo" required placeholder="Ex.: mudou de cidade, não atende desde março" style="min-height:60px"></textarea></label>
   <div class="row end full"><button type="button" data-act="close">Cancelar</button><button class="danger" type="submit">Dar baixa como perda</button></div></form>`);
   $("#fPerda").onsubmit=async e=>{e.preventDefault();const d=formData(e.target),m=d.motivo.trim();if(!m||!d.em)return;
     try{await upd("contratos",cid,{perda:{em:d.em,motivo:m,por:eu().nome||"",capital:cap,txs:S.transacoes.filter(x=>x.contratoId===cid).map(x=>x.id)}});closeTop();toast("Baixa como perda registrada");setTimeout(()=>verContrato(cid),300)}catch(_){}};
+}
+function formAnotar(cid){
+  const c=S.contratos.find(x=>x.id===cid);if(!c)return;const naFicha=!!$(".drawer");
+  openModal(`<h3>Anotar · ${esc(cli(c.clienteId).nome)}</h3><div class="muted">A anotação fica guardada com a data e o seu nome, e conta como olhada de hoje.</div>
+  <form id="fNota" class="form"><label class="f full">O que encontrou<textarea name="texto" required maxlength="1000" placeholder="Ex.: achamos um endereço novo, parente disse que volta em março" style="min-height:90px"></textarea></label>
+  <div class="row end full"><button type="button" data-act="close">Cancelar</button><button class="pri" type="submit">Salvar anotação</button></div></form>`);
+  $("#fNota").onsubmit=async e=>{e.preventDefault();const texto=formData(e.target).texto.trim(),c2=S.contratos.find(x=>x.id===cid);if(!texto||!c2)return;const q={em:today(),por:eu().nome||""};
+    try{await upd("contratos",cid,{arquivoNotas:[...(c2.arquivoNotas||[]),{texto,...q}],arquivoVisto:q});closeTop();toast("Anotação salva");if(naFicha)setTimeout(()=>verContrato(cid),300)}catch(_){}};
 }
 function formMarcarInad(cid){
   const c=S.contratos.find(x=>x.id===cid);if(!c)return;
@@ -1534,8 +1569,12 @@ document.addEventListener("click",async e=>{
     case"copiarPix":copiar(cli(id).chavePix||"","Chave Pix copiada");break;
     case"marcarInad":formMarcarInad(id);break;
     case"baixaPerda":formBaixaPerda(id);break;
+    case"verBaixas":ui.inadTab="inad";ui.inadRota=ui.dRota;location.hash="inadimplentes";break;
+    case"manterCob":{const b=adiaBaixa();try{await upd("contratos",id,{baixaAviso:b});toast("Mantido na cobrança. O aviso volta em "+fdate(b.ate)+" se continuar sem pagar.")}catch(_){}break}
+    case"anotarArq":formAnotar(id);break;
+    case"olheiArq":try{await upd("contratos",id,{arquivoVisto:{em:today(),por:eu().nome||""}});toast("Olhada registrada");if($(".drawer"))setTimeout(()=>verContrato(id),300)}catch(_){}break;
     case"voltarInad":confirmar("Desfazer a baixa como perda? O contrato volta para Inadimplentes, para a cobrança e para os indicadores, e a perda sai da Rentabilidade.",async()=>{const c=S.contratos.find(x=>x.id===id);if(!c)return;
-      try{await upd("contratos",id,{perda:null,inad:{motivo:"Voltou da lista de sumidos"+(c.perda?.motivo?" (baixa: "+c.perda.motivo+")":""),em:today()}});toast("Contrato de volta aos inadimplentes");setTimeout(()=>verContrato(id),300)}catch(_){}},"Voltar para inadimplentes");break;
+      try{await upd("contratos",id,{perda:null,baixaAviso:adiaBaixa(),inad:{motivo:"Voltou do arquivo morto"+(c.perda?.motivo?" (baixa: "+c.perda.motivo+")":""),em:today()}});toast("Contrato de volta aos inadimplentes");setTimeout(()=>verContrato(id),300)}catch(_){}},"Voltar para inadimplentes");break;
     case"desmarcarInad":confirmar("Tirar este contrato da inadimplência? Ele só volta para a lista se passar do corte de dias.",async()=>{try{await upd("contratos",id,{inad:null});toast("Marcação removida");setTimeout(()=>verContrato(id),300)}catch(_){}},"Tirar");break;
     case"novoLanc":formLanc();break;
     case"pdf":window.print();break;
@@ -1566,7 +1605,7 @@ document.addEventListener("input",e=>{
 document.addEventListener("submit",async e=>{
   if(e.target.id!=="fCfg")return;e.preventDefault();const d=formData(e.target);
   const zapRuim=[...e.target.querySelectorAll("[data-zap],[name=zapPadrao]")].find(i=>i.value.trim()&&!zapNum(i.value));if(zapRuim){toast("WhatsApp inválido: "+zapRuim.value+". Use DDD + número.");zapRuim.focus();return}zapPedido=0;
-  try{if(!canWrite)throw 0;await db.doc("config/geral").set({nome:d.nome,taxa:+d.taxa,saldoInicial:+d.saldoInicial||0,multa:+d.multa,multaFixa:Math.max(0,r2(+d.multaFixa||0)),mora:+d.mora,corteDias:Math.max(1,parseInt(d.corteDias)||1),msg:d.msg,pixEmpresa:(d.pixEmpresa||"").trim(),msgResumo:(d.msgResumo||"").trim(),empresaPublica:(d.empresaPublica||"").trim(),avisoPrivacidade:(d.avisoPrivacidade||"").trim(),rotas:(d.rotas||"").split(",").map(x=>x.trim()).filter(Boolean).join(", "),operadorRecebe:d.operadorRecebe==="on",metas:lerMetas(e.target),zapPadrao:(d.zapPadrao||"").trim(),pixRotas:Object.fromEntries([...e.target.querySelectorAll("[data-pix]")].map(i=>[i.dataset.pix,i.value.trim()]).filter(([,v])=>v)),zapRotas:Object.fromEntries([...e.target.querySelectorAll("[data-zap]")].map(i=>[i.dataset.zap,i.value.trim()]).filter(([,v])=>v))});toast("Configurações salvas")}catch(_){toast("Não foi possível salvar.")}
+  try{if(!canWrite)throw 0;await db.doc("config/geral").set({nome:d.nome,taxa:+d.taxa,saldoInicial:+d.saldoInicial||0,multa:+d.multa,multaFixa:Math.max(0,r2(+d.multaFixa||0)),mora:+d.mora,corteDias:Math.max(1,parseInt(d.corteDias)||1),diasBaixa:Math.max(1,parseInt(d.diasBaixa)||90),msg:d.msg,pixEmpresa:(d.pixEmpresa||"").trim(),msgResumo:(d.msgResumo||"").trim(),empresaPublica:(d.empresaPublica||"").trim(),avisoPrivacidade:(d.avisoPrivacidade||"").trim(),rotas:(d.rotas||"").split(",").map(x=>x.trim()).filter(Boolean).join(", "),operadorRecebe:d.operadorRecebe==="on",metas:lerMetas(e.target),zapPadrao:(d.zapPadrao||"").trim(),pixRotas:Object.fromEntries([...e.target.querySelectorAll("[data-pix]")].map(i=>[i.dataset.pix,i.value.trim()]).filter(([,v])=>v)),zapRotas:Object.fromEntries([...e.target.querySelectorAll("[data-zap]")].map(i=>[i.dataset.zap,i.value.trim()]).filter(([,v])=>v))});toast("Configurações salvas")}catch(_){toast("Não foi possível salvar.")}
 });
 $("#menuBtn").onclick=e=>{e.stopPropagation();$("#side").classList.toggle("open")};
 document.addEventListener("click",e=>{const s=$("#side");if(s.classList.contains("open")&&!s.contains(e.target)&&!e.target.closest("#menuBtn"))s.classList.remove("open")},true); // tocar fora fecha o menu no celular
