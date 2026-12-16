@@ -96,7 +96,7 @@ a pasta com o app parado.
   contrato e lançamento (`criadoPor`); contratos antigos contam para o operador da rota quando a rota tem um só.
 - **Baixa com juros e capital escolhidos** (saldo devedor): no pagamento, marque "Escolher quanto vai para juros e quanto
   vai para capital". Se os juros pagos forem menores que os do período, escolha se o resto fica no saldo ou vira desconto.
-- **Contrato novo** começa como **Simulação** (fora de todas as contas), seja de quem for. Depois do ok do cliente, a rota ou
+- **Contrato novo** começa como **Simulação** (fora de todas as contas), seja de quem for. Quando o cliente confirma, a rota ou
   o administrador aprova e ele fica **Aguardando Pix**; o administrador clica em **Confirmar Pix** (informa a data) e o
   contrato passa a valer nessa data, com a saída no caixa.
 - **Baixa:** por padrão só o administrador registra recebimentos. Para liberar os operadores, marque
@@ -364,10 +364,9 @@ O script cria o usuário `volume@teste.local` e grava a senha em `login-volume.t
   no servidor: ≥ 0 e ≤ valor levado); a parcela paga fica com o valor que foi pago dela (multa e mora que faltaram vão só
   para a próxima). Pagamentos antigos sem divisão lançada usam o capital previsto primeiro e o resto como juros.
 - **Simulação antes do contrato (dez/2026):** documento em `contratos` com `simulacao: true` **e** `pendente: true` (por isso já
-  fica fora de tudo que ignora pendentes). `controlaSimulacao` (`regras.js`) preenche `aceite`, `recusa`, `aprovadoEm` e
-  `aprovadoPor` no servidor, ignora o que a tela mandar nesses campos e apaga a resposta quando as condições (`termos`) mudam.
-  Aprovar = `simulacao: false`. O operador edita e exclui só simulações. Link do cliente: `/aceite/:id/:vence/:assinatura`
-  (`public/aceite.html`), HMAC com as condições, 7 dias (`DIAS_ACEITE`); só o POST grava, abrir não. Contratos que já estavam
+  fica fora de tudo que ignora pendentes). `controlaSimulacao` (`regras.js`) preenche `aprovadoEm` e `aprovadoPor` no servidor.
+  Aprovar = `simulacao: false`, pelo operador da rota ou pelo administrador. O operador edita e exclui só simulações. O link
+  público para o cliente aceitar (`/aceite`) existiu por um dia e foi retirado a pedido do cliente. Contratos que já estavam
   aguardando Pix não mudam. Gravação de contrato devolve `dados` (como ficou no servidor), e `web.js` usa essa versão.
 - **Mensagens por rota (dez/2026):** em `config/geral`, `textosRotas {rota: {resumo, cobranca}}`, `encargosRotas {rota: {multaFixa,
   multa, mora}}` e `pixRotas`. `modeloRota`, `pixRota`, `encRota`, `multaTxt` e `jurosTxt` ficam no bloco `calculo:inicio`, usado

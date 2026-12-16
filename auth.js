@@ -46,14 +46,6 @@ export function confereComprovante(id, vence, em, assinatura) {
   return +vence > Date.now() && a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-// Link público para o cliente responder a uma simulação. As condições (valor, taxa, parcelas) entram na conta:
-// mudou a simulação, o link antigo deixa de valer e o cliente não aceita uma coisa e recebe outra.
-export const assinaAceite = (id, vence, termos) => Buffer.from(assina(JSON.stringify(["aceite", id, vence, termos])), "base64url").toString("hex").slice(0, 32);
-export function confereAceite(id, vence, termos, assinatura) {
-  const a = Buffer.from(assinaAceite(id, vence, termos)), b = Buffer.from(String(assinatura));
-  return +vence > Date.now() && a.length === b.length && crypto.timingSafeEqual(a, b);
-}
-
 // O token leva a versão de sessão do usuário: trocar a senha sobe a versão e os tokens antigos deixam de valer.
 export function criarToken(usuario) {
   const corpo = `${usuario.id}.${usuario.sessao_versao}.${Date.now() + DURACAO_SESSAO}`;

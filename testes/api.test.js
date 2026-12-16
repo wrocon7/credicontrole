@@ -155,28 +155,12 @@ try {
   const criou = await chama("PUT", k1, semMov, opc);
   const dk1 = async () => (await docs()).find(d => d.id === "k1")?.dados || {};
   confere("contrato lançado pelo operador nasce como simulação", criou.status === 200 && criou.json.versao > 0 && (await dk1()).simulacao === true && (await dk1()).pendente === true);
-  // simulação: condições ainda mudam, o cliente responde pelo link e só a rota (ou o administrador) aprova
+  // simulação: condições ainda mudam, e a rota (ou o administrador) aprova
   confere("administrador não confirma o Pix de uma simulação", (await chama("PATCH", k1, { pendente: false }, adm)).status === 400);
   confere("simulação não recebe comprovante", (await fetch(BASE + "/api/comprovante/k1", { method: "POST", headers: { "Content-Type": "application/pdf", Cookie: adm }, body: Buffer.concat([Buffer.from("%PDF-1.4"), Buffer.alloc(300, 32)]) })).status === 400);
-  const form = (u, resposta, extra = {}) => fetch(BASE + u, { method: "POST", redirect: "manual", headers: { "Content-Type": "application/x-www-form-urlencoded", ...extra }, body: "resposta=" + resposta });
-  const linkSim = async c => (await chama("GET", "/api/simulacao/k1/link", null, c)).json?.caminho;
-  confere("link da simulação exige login", (await chama("GET", "/api/simulacao/k1/link")).status === 401);
-  const l1 = await linkSim(opc), pg1 = await (await fetch(BASE + l1)).text();
-  confere("link mostra as condições ao cliente, sem login", pg1.includes("Estou de acordo") && pg1.includes("500,00") && !pg1.includes("111.444.777-35"), pg1.slice(-600));
-  confere("abrir o link não aceita nada sozinho", !(await dk1()).aceite);
-  confere("link da simulação com assinatura errada é recusado", (await fetch(BASE + l1.slice(0, -3) + "000")).status === 404 && (await form(l1.slice(0, -3) + "000", "sim")).status === 404);
-  confere("resposta vinda de outro site é recusada", (await form(l1, "sim", { Origin: "https://outro.exemplo" })).status === 403 && !(await dk1()).aceite);
-  await form(l1, "nao");
-  confere("cliente que não concorda fica registrado", !!(await dk1()).recusa && !(await dk1()).aceite);
-  await form(l1, "sim");
-  const ac1 = await dk1();
-  confere("cliente aceita e a simulação não sai do lugar", !!ac1.aceite?.em && !ac1.recusa && ac1.simulacao === true);
-  await form(l1, "nao");
-  confere("depois do ok, o link não muda mais a resposta", !!(await dk1()).aceite && !(await dk1()).recusa);
-  confere("editar observação não apaga o ok do cliente", (await chama("PATCH", k1, { obs: "ligar cedo" }, opc)).status === 200 && !!(await dk1()).aceite);
-  confere("operador muda o valor da simulação e o ok é apagado", (await chama("PATCH", k1, { valor: 600 }, opc)).status === 200 && (await dk1()).valor === 600 && !(await dk1()).aceite);
-  confere("link antigo não vale depois da mudança", (await fetch(BASE + l1)).status === 404 && (await form(l1, "sim")).status === 404 && !(await dk1()).aceite);
-  confere("ninguém inventa o ok do cliente pela tela", (await chama("PATCH", k1, { aceite: { em: "2026-01-01T00:00:00.000Z" }, aprovadoPor: "Outro" }, opc)).status === 200 && !(await dk1()).aceite && !(await dk1()).aprovadoPor);
+  confere("operador muda o valor da simulação", (await chama("PATCH", k1, { valor: 600 }, opc)).status === 200 && (await dk1()).valor === 600);
+  confere("ninguém inventa quem aprovou", (await chama("PATCH", k1, { aprovadoPor: "Outro", aprovadoEm: "2026-01-01" }, opc)).status === 200 && !(await dk1()).aprovadoPor);
+  confere("não existe link público da simulação", (await chama("GET", "/api/simulacao/k1/link", null, opc)).status === 404 && (await fetch(BASE + "/aceite/k1/1/x")).status === 404);
   confere("operador não passa a simulação para outro cliente", (await chama("PATCH", k1, { clienteId: "cy" }, opc)).status === 403);
   await chama("PATCH", k1, { valor: 500 }, opc);
   const g0 = (await docs()).filter(d => d.id === "cx")[0];
@@ -184,7 +168,7 @@ try {
   const ap1 = await dk1();
   confere("aprovação guarda quem e quando", ap1.aprovadoPor === "Operador Teste" && !!ap1.aprovadoEm);
   confere("contrato aprovado não volta a simulação nem muda de valor pelo operador", (await chama("PATCH", k1, { simulacao: true }, opc)).status === 403 && (await chama("PATCH", k1, { valor: 900 }, opc)).status === 403);
-  confere("contrato aprovado não gera mais link de resposta", (await chama("GET", "/api/simulacao/k1/link", null, opc)).status === 404);
+
   await chama("PUT", "/api/doc/contratos/ks", { ...semMov, simulacao: false }, opc);
   confere("operador não pula a simulação ao criar", (await docs()).find(d => d.id === "ks")?.dados.simulacao === true);
   confere("operador descarta uma simulação", (await chama("DELETE", "/api/doc/contratos/ks", null, opc)).status === 200 && !(await docs()).some(d => d.id === "ks"));
@@ -199,7 +183,7 @@ try {
   confere("operador não apaga o aviso da chave Pix", !!(await dk1()).pixDiferente);
   confere("administrador retira o aviso", (await chama("PATCH", k1, { pixDiferente: null }, adm)).status === 200 && !(await dk1()).pixDiferente);
   const audSim = JSON.stringify((await chama("GET", "/api/auditoria", null, adm)).json);
-  confere("auditoria guarda a chave trocada e as respostas do cliente", ["pix_diferente_na_mensagem", "cliente_aceitou_simulacao", "cliente_nao_concordou"].every(a => audSim.includes(a)), audSim.slice(0, 300));
+  confere("auditoria guarda a chave trocada", audSim.includes("pix_diferente_na_mensagem"), audSim.slice(0, 300));
   confere("operador não confirma o Pix", (await chama("PATCH", k1, { pendente: false }, opc)).status === 403);
   confere("contrato aguardando o Pix não recebe pagamento", (await chama("PATCH", k1, { movimentos: saldo.movimentos }, opc)).status === 400);
   confere("administrador confirma o Pix", (await chama("PATCH", k1, { pendente: false }, adm)).status === 200);

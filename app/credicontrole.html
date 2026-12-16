@@ -384,7 +384,7 @@ function calculaExtrato(c,ref){
 function statusC(c){const s=statusBase(c);return c.perda&&(s==="ativo"||s==="atrasado")?"perdido":s}
 function statusBase(c){
   if(c.cancelado)return "cancelado";
-  if(c.simulacao)return "simulacao"; // ainda não é contrato: o cliente não aceitou ou ninguém aprovou
+  if(c.simulacao)return "simulacao"; // ainda não é contrato: ninguém aprovou ainda
   if(c.pendente)return "pendente"; // lançado pelo operador, aguardando o administrador confirmar o Pix
   if(isSaldo(c))return extrato(c).quitado?"quitado":c.vencimento<today()?"atrasado":"ativo";
   const ps=c.parcelas||[];
@@ -395,7 +395,7 @@ function statusBase(c){
 }
 const STP={simulacao:["Simulação",""],pendente:["Aguardando Pix","warn"],ativo:["Em dia","ok"],atrasado:["Em atraso","bad"],quitado:["Quitado",""],cancelado:["Cancelado",""],perdido:["Arquivo morto","bad"]};
 const ehSim=c=>!!c.simulacao&&!c.cancelado;
-const pillC=c=>{const [t,k]=!ehSim(c)?STP[statusC(c)]:c.aceite?["Cliente aceitou","ok"]:c.recusa?["Cliente não concordou","bad"]:["Simulação","warn"];return `<span class="pill ${k}">${t}</span>`};
+const pillC=c=>{const [t,k]=!ehSim(c)?STP[statusC(c)]:["Simulação","warn"];return `<span class="pill ${k}">${t}</span>`};
 // Índice de clientes por id, refeito só quando a lista muda (as listas procuram o cliente de cada linha).
 let cliIdx={l:null,m:null};
 const cli=id=>{if(cliIdx.l!==S.clientes)cliIdx={l:S.clientes,m:new Map(S.clientes.map(x=>[x.id,x]))};return cliIdx.m.get(id)||{nome:"(cliente removido)"}};
@@ -716,22 +716,20 @@ VIEWS.contratos=()=>{
   return `<div class="toolbar"><input type="search" id="conQ" placeholder="Buscar por cliente" value="${esc(ui.conQ)}" aria-label="Buscar contratos"><div class="tabs">${tabs("conSt",{todos:"Geral ("+(naR.length-nSim)+")",simulacao:"Simulações"+(nSim?` (${nSim})`:""),pendente:"Aguardando Pix"+(nPend?` (${nPend})`:"")})}</div></div>
   ${adm&&rotas().length?`<div class="toolbar"><div class="tabs">${tabs("conRota",abasN)}</div></div>`:""}${vSim?simRows(l):`<section class="panel">${conRows(l,ui.conSt==="todos",ui.conSt==="pendente")}</section>`}`;
 };
-// Simulações: o contrato antes do ok do cliente. Fora de todas as contas. Quem já aceitou vem primeiro.
+// Simulações: o contrato antes da aprovação. Fora de todas as contas.
 const totalC=c=>isSaldo(c)?r2(c.valor*(1+c.taxa/100/30*Math.max(0,days(c.dataContrato,c.vencimento)))):r2((c.parcelas||[]).reduce((a,p)=>a+p.valor,0));
 const quandoBR=s=>`${diaDe(s)} às ${horaDe(s)}`;
-const respSim=c=>c.aceite?"pelo link, em "+quandoBR(c.aceite.em):c.recusa?"pelo link, em "+quandoBR(c.recusa.em):"";
 function simRows(l){
-  const nota='<p class="muted" style="margin-top:0">Contratos ainda não fechados: não entram em nenhuma conta. Mande o resumo ao cliente e, depois do ok dele, clique em Aprovar. Só então vai para Aguardando Pix.</p>';
+  const nota='<p class="muted" style="margin-top:0">Contratos ainda não fechados: não entram em nenhuma conta. Mande o resumo ao cliente e, quando ele confirmar, clique em Aprovar. Só então vai para Aguardando Pix.</p>';
   if(!l.length)return nota+'<section class="panel"><div class="empty"><b>Nenhuma simulação aqui</b>Todo contrato novo começa como simulação.</div></section>';
-  const pos=c=>c.aceite?0:c.recusa?2:1;l=[...l].sort((a,b)=>pos(a)-pos(b)||String(b.criadoEm||"").localeCompare(String(a.criadoEm||"")));
+  l=[...l].sort((a,b)=>String(b.criadoEm||"").localeCompare(String(a.criadoEm||"")));
   const {vis,resto}=corta(l,"conMax"),adm=souAdmin();
-  return nota+`<section class="panel"><div class="tbl"><table><thead><tr><th>Cliente</th>${adm?"<th>Rota</th>":""}<th>Criada em</th><th class="num">Valor</th><th class="num">Parcelas</th><th class="num">Total</th><th>Situação</th><th></th></tr></thead><tbody>${vis.map(c=>`<tr><td><b>${esc(cli(c.clienteId).nome)}</b>${ex(c)}</td>${adm?`<td>${esc(rotaDoc(c)||"—")}</td>`:""}<td><div>${c.criadoEm?diaDe(c.criadoEm):fdate(c.dataContrato)}${c.lancadoPor?`<div class="muted" style="font-size:12px">${esc(c.lancadoPor)}</div>`:""}</div></td><td class="num dest"><b>${money(c.valor)}</b></td><td class="num">${isSaldo(c)?"única":c.parcelas.length+"× "+money(c.parcelas[0].valor)}</td><td class="num">${money(totalC(c))}</td><td><div>${pillC(c)}${respSim(c)?`<div class="muted" style="font-size:12px">${respSim(c)}</div>`:""}</div></td><td><div class="row"><button class="sm" data-act="verContrato" data-id="${c.id}">Abrir</button>${c.aceite?"":`<button class="sm" data-act="resumo" data-id="${c.id}">Enviar resumo</button>`}<button class="sm pri" data-act="simAprovar" data-id="${c.id}">Aprovar</button></div></td></tr>`).join("")}</tbody></table></div>${resto}</section>`;
+  return nota+`<section class="panel"><div class="tbl"><table><thead><tr><th>Cliente</th>${adm?"<th>Rota</th>":""}<th>Criada em</th><th class="num">Valor</th><th class="num">Parcelas</th><th class="num">Total</th><th>Situação</th><th></th></tr></thead><tbody>${vis.map(c=>`<tr><td><b>${esc(cli(c.clienteId).nome)}</b>${ex(c)}</td>${adm?`<td>${esc(rotaDoc(c)||"—")}</td>`:""}<td><div>${c.criadoEm?diaDe(c.criadoEm):fdate(c.dataContrato)}${c.lancadoPor?`<div class="muted" style="font-size:12px">${esc(c.lancadoPor)}</div>`:""}</div></td><td class="num dest"><b>${money(c.valor)}</b></td><td class="num">${isSaldo(c)?"única":c.parcelas.length+"× "+money(c.parcelas[0].valor)}</td><td class="num">${money(totalC(c))}</td><td>${pillC(c)}</td><td><div class="row"><button class="sm" data-act="verContrato" data-id="${c.id}">Abrir</button><button class="sm" data-act="resumo" data-id="${c.id}">Enviar resumo</button><button class="sm pri" data-act="simAprovar" data-id="${c.id}">Aprovar</button></div></td></tr>`).join("")}</tbody></table></div>${resto}</section>`;
 }
-// Avisos do painel: simulações que o cliente já aceitou e, para o administrador, mensagem que saiu com outra chave Pix
+// Aviso do painel para o administrador: mensagem que saiu com outra chave Pix
 function avisosPainel(CS){
-  const ac=CS.filter(c=>ehSim(c)&&c.aceite),px=souAdmin()?CS.filter(c=>c.pixDiferente):[];
-  return (ac.length?`<div class="banner" style="margin:0 0 14px"><b>${ac.length===1?"1 cliente aceitou":ac.length+" clientes aceitaram"}</b> a simulação e ${ac.length===1?"falta":"faltam"} aprovar. <button class="sm" data-act="verSims" style="margin-left:6px">Ver simulações</button></div>`:"")
-    +(px.length?`<section class="panel" style="margin-bottom:14px;border-color:var(--bad)"><header><h2>Chave Pix diferente na mensagem (${px.length})</h2><span class="muted">o texto saiu sem a chave cadastrada para a rota</span></header><div class="tbl"><table><thead><tr><th>Cliente</th><th>Rota</th><th>Quem enviou</th><th>Chave da rota</th><th></th></tr></thead><tbody>${px.map(c=>`<tr><td><b>${esc(cli(c.clienteId).nome)}</b></td><td>${esc(rotaDoc(c)||"—")}</td><td><div>${esc(c.pixDiferente.por||"—")}<div class="muted" style="font-size:12px">${quandoBR(c.pixDiferente.em)}</div></div></td><td>${esc(c.pixDiferente.chave||"")}</td><td><div class="row"><button class="sm" data-act="pixTexto" data-id="${c.id}">Ver mensagem</button><button class="sm pri" data-act="pixVisto" data-id="${c.id}">Já vi</button></div></td></tr>`).join("")}</tbody></table></div></section>`:"");
+  const px=souAdmin()?CS.filter(c=>c.pixDiferente):[];
+  return (px.length?`<section class="panel" style="margin-bottom:14px;border-color:var(--bad)"><header><h2>Chave Pix diferente na mensagem (${px.length})</h2><span class="muted">o texto saiu sem a chave cadastrada para a rota</span></header><div class="tbl"><table><thead><tr><th>Cliente</th><th>Rota</th><th>Quem enviou</th><th>Chave da rota</th><th></th></tr></thead><tbody>${px.map(c=>`<tr><td><b>${esc(cli(c.clienteId).nome)}</b></td><td>${esc(rotaDoc(c)||"—")}</td><td><div>${esc(c.pixDiferente.por||"—")}<div class="muted" style="font-size:12px">${quandoBR(c.pixDiferente.em)}</div></div></td><td>${esc(c.pixDiferente.chave||"")}</td><td><div class="row"><button class="sm" data-act="pixTexto" data-id="${c.id}">Ver mensagem</button><button class="sm pri" data-act="pixVisto" data-id="${c.id}">Já vi</button></div></td></tr>`).join("")}</tbody></table></div></section>`:"");
 }
 function viewSumidos(R="todas"){
   const l=S.contratos.filter(c=>statusC(c)==="perdido"&&daRota(c,R)).map(c=>{const r=recDe(c);return {c,cl:cli(c.clienteId),rec:soma(r,x=>x.valor),recCap:soma(r,capTx),dias:Math.max(0,days(c.perda.em,today())),sem:semOlhar(c)}}).sort((a,b)=>(b.sem>=OLHAR_DIAS)-(a.sem>=OLHAR_DIAS)||b.c.perda.em.localeCompare(a.c.perda.em));
@@ -1037,11 +1035,11 @@ function histCliente(cs){
   ${rs.length>1?`<div class="tbl"><table><thead><tr><th>Contrato</th><th class="num">Emprestado</th><th class="num">Pago</th><th class="num">Capital</th><th class="num">Juros</th><th class="num">Capital em aberto</th></tr></thead><tbody>${rs.map(r=>`<tr class="click" data-act="verContrato" data-id="${r.k.id}"><td>${fdate(r.k.dataContrato)} · ${MOD[r.k.modalidade]||""}</td><td class="num">${money(r.k.valor)}</td><td class="num">${money(r.pago)}</td><td class="num">${money(r.capital)}</td><td class="num">${money(r.juros)}</td><td class="num">${money(r.capAberto)}</td></tr>`).join("")}</tbody></table></div>`:""}
   <div class="tbl"><table><thead><tr><th>Data</th><th>Contrato</th><th>Referente</th><th class="num">Valor</th><th class="num">Capital</th><th class="num">Juros</th></tr></thead><tbody>${todos.map(x=>`<tr class="click" data-act="verContrato" data-id="${x.k.id}"><td>${fdate(x.data)}</td><td>${fdate(x.k.dataContrato)} · ${money(x.k.valor)}</td><td>${x.ref}${x.forma?" · "+esc(x.forma):""}</td><td class="num">${money(x.valor)}</td><td class="num">${money(x.capital)}</td><td class="num">${money(x.juros)}</td></tr>`).join("")}</tbody></table></div></section>`;
 }
-// quem lançou, o ok do cliente e quem aprovou
-const dlOrigem=c=>[...(c.lancadoPor?[["Lançado por",esc(c.lancadoPor)]]:[]),...(c.aceite?[["Cliente aceitou",quandoBR(c.aceite.em)]]:[]),...(c.aprovadoEm?[["Aprovado por",`${esc(c.aprovadoPor||"—")} · ${quandoBR(c.aprovadoEm)}`]]:[])];
+// quem lançou e quem aprovou
+const dlOrigem=c=>[...(c.lancadoPor?[["Lançado por",esc(c.lancadoPor)]]:[]),...(c.aprovadoEm?[["Aprovado por",`${esc(c.aprovadoPor||"—")} · ${quandoBR(c.aprovadoEm)}`]]:[])];
 function verSimulacao(c){
   const cl=cli(c.clienteId),sd=isSaldo(c),tx=(+c.taxa).toLocaleString("pt-BR",{maximumFractionDigits:4}),tot=totalC(c),rota=rotaDoc(c);
-  const aviso=c.aceite?`<div class="banner" style="margin:0;background:var(--accent-soft);color:var(--ok)">O cliente tocou em Estou de acordo em ${quandoBR(c.aceite.em)}. Falta aprovar.</div>`:c.recusa?`<div class="banner" style="margin:0;background:var(--bad-soft);color:var(--bad)">O cliente não concordou em ${quandoBR(c.recusa.em)}. Combine de novo e edite a simulação.</div>`:'<div class="banner" style="margin:0">Simulação: ainda não é um contrato e não entra em nenhuma conta.</div>';
+  const aviso='<div class="banner" style="margin:0">Simulação: ainda não é um contrato e não entra em nenhuma conta. Aprove quando o cliente confirmar.</div>';
   openDrawer(`<div class="hd"><div><h2>${esc(cl.nome)}${ex(c)}</h2><div class="row" style="margin-top:4px">${pillC(c)}</div></div><button data-act="close">Fechar</button></div>${aviso}
   <div class="panel"><div class="body"><div class="acoes"><button class="pri" data-act="simAprovar" data-id="${c.id}">Aprovar contrato</button><button class="pri" data-act="resumo" data-id="${c.id}">Enviar resumo ao cliente</button><button data-act="simEditar" data-id="${c.id}">Editar simulação</button></div></div></div>
   <div class="panel"><div class="body dl">${[["Valor emprestado",money(c.valor)],["Modalidade",MOD[c.modalidade]+(sd?"":" · "+PER[c.periodicidade])],["Taxa",tx+(sd?"% ao mês":"% ao período")],["Total a pagar",money(tot)],["Lucro previsto",money(tot-c.valor)],["Data do contrato",fdate(c.dataContrato)],...(sd?[["Vencimento",fdate(c.vencimento)]]:[]),["Multa por atraso",esc(multaTxt(c,rota))],["Juros por dia de atraso",esc(jurosTxt(c,rota))],...(rota?[["Rota",esc(rota)]]:[]),...dlOrigem(c)].map(linhaDl).join("")}${c.obs?`<div style="grid-column:1/-1"><span>Observações</span>${esc(c.obs)}</div>`:""}</div></div>
@@ -1049,8 +1047,7 @@ function verSimulacao(c){
   <div class="row"><button class="danger" data-act="simDescartar" data-id="${c.id}">Descartar simulação</button><button data-act="verCliente" data-id="${c.clienteId}">Ver cliente</button></div>`);
 }
 function aprovarSim(id){const c=S.contratos.find(x=>x.id===id);if(!c||!ehSim(c))return;
-  confirmar(c.aceite?`Aprovar o contrato de ${cli(c.clienteId).nome}, de ${money(c.valor)}? O cliente já aceitou pelo link. Ele vai para Aguardando Pix.`
-    :`${c.recusa?"O cliente respondeu que não concorda":"O cliente ainda não respondeu pelo link"}. Aprovar mesmo assim o contrato de ${cli(c.clienteId).nome}, de ${money(c.valor)}? Ele vai para Aguardando Pix.`,async()=>{
+  confirmar(`O cliente ${cli(c.clienteId).nome} confirmou o contrato de ${money(c.valor)}? Ao aprovar, ele vai para Aguardando Pix.`,async()=>{
     try{await upd("contratos",id,{simulacao:false});toast(souAdmin()?"Aprovado. Confirme o Pix depois de enviar o dinheiro.":"Aprovado. Aguardando o administrador confirmar o Pix.");if($(".drawer"))setTimeout(()=>verContrato(id),300)}catch(_){}},"Aprovar contrato");}
 function verContratoSaldo(c){
   const cl=cli(c.clienteId),x=extrato(c),t=today(),aberto=!c.cancelado&&!x.quitado,atraso=Math.max(0,days(c.vencimento,t));
@@ -1151,7 +1148,7 @@ function formContrato(cliId,simId){
   const cls=sim0?[cli(sim0.clienteId)]:S.clientes.filter(c=>(c.status==="ativo"||!c.status)&&daMinhaRota(c)).sort((a,b)=>a.nome.localeCompare(b.nome));
   if(!cls.length){toast("Cadastre ou aprove um cliente antes de criar o contrato.");return}
   const t=today(),encD=k=>encRota(rotaCli(cls.some(x=>x.id===cliId)?cliId:cls[0].id),k);
-  openModal(`<h3>${sim0?"Editar simulação":"Novo contrato"}</h3><div class="banner" style="margin:0">${sim0?(sim0.aceite?"O cliente já aceitou estas condições. Se você mudar valor, taxa, parcelas ou datas, o ok dele é apagado e é preciso mandar o resumo de novo.":"Se o resumo já foi enviado, mande de novo depois de mudar: o link antigo deixa de valer."):"O contrato começa como simulação, fora de todas as contas. Mande o resumo ao cliente e aprove depois do ok dele: só então vai para Aguardando Pix."}</div><form id="fCon" class="form">
+  openModal(`<h3>${sim0?"Editar simulação":"Novo contrato"}</h3><div class="banner" style="margin:0">${sim0?"Se o resumo já foi enviado ao cliente, mande de novo depois de mudar.":"O contrato começa como simulação, fora de todas as contas. Mande o resumo ao cliente e aprove quando ele confirmar: só então vai para Aguardando Pix."}</div><form id="fCon" class="form">
     <label class="f full">Cliente<select name="clienteId" required>${cls.map(c=>`<option value="${c.id}" ${c.id===cliId?"selected":""}>${esc(c.nome)}</option>`).join("")}</select><div id="alSum"></div></label>
     <label class="f">Valor emprestado (R$)<input name="valor" type="number" step="0.01" min="1" required value="1000"></label>
     <label class="f">Modalidade<select name="modalidade">${Object.entries(MOD).sort(([a],[b])=>(b==="price")-(a==="price")).map(([k,v])=>`<option value="${k}">${v}</option>`).join("")}</select></label>
@@ -1321,7 +1318,7 @@ const COD_ENVIO={multa:"Multa por atraso",juros:"Juros por dia de atraso",pixemp
 function editorEnvio(c,tipo,vals,sufixo=""){
   const modelo=modeloRota(rotaDoc(c),tipo),v={...vals},certo=pixRota(rotaDoc(c)),usa=Object.keys(COD_ENVIO).filter(k=>modelo.includes("{"+k+"}")),
     temPix=!!certo&&(usa.includes("pixempresa")||modelo.includes(certo)),atual=()=>$("#envTxt").value,trocou=()=>temPix&&!atual().includes(certo);
-  let sufixoAgora=sufixo,limpo=preenche(modelo,v)+sufixo;
+  let limpo=preenche(modelo,v)+sufixo;
   // só número digitado: multa é em reais e juros em %
   const arruma=(k,t)=>{t=t.trim();if(!/^\d+([.,]\d+)?$/.test(t))return t;const n=+t.replace(",",".");return k==="multa"?reaisTxt(n):k==="juros"?pctTxt(n):t};
   const html=`${usa.length?`<div class="form">${usa.map(k=>`<label class="f${k==="pixempresa"?" full":""}">${COD_ENVIO[k]}<input data-cod="${k}" maxlength="140" autocomplete="off" value="${esc(v[k])}"></label>`).join("")}</div>`:""}
@@ -1330,12 +1327,11 @@ function editorEnvio(c,tipo,vals,sufixo=""){
   <div class="banner" id="envPix" style="margin:0;background:var(--bad-soft);color:var(--bad)" hidden></div><div class="banner" id="envDica" style="margin:0" hidden></div>`;
   const confere=()=>{const b=$("#envPix");if(!b)return;b.hidden=!trocou();b.innerHTML=`A chave Pix da ${esc(rotaDoc(c)||"empresa")} (<b>${esc(certo)}</b>) não está no texto. Confira antes de enviar${souAdmin()?".":": o administrador será avisado."}`};
   return {html,atual,
-    trocaSufixo(novo){const t=$("#envTxt"),antes=t.value;t.value=sufixoAgora&&antes.includes(sufixoAgora)?antes.replace(sufixoAgora,()=>novo):antes+novo;if(limpo===antes)limpo=t.value;sufixoAgora=novo;t.dispatchEvent(new Event("input"))},
     // abriu no próprio WhatsApp, copiou ou compartilhou com a chave trocada: registra (pelo WhatsApp da rota, o servidor confere sozinho)
     saiu(){if(trocou())fetch("/api/mensagem-aberta",{method:"POST",keepalive:true,headers:{"Content-Type":"application/json"},body:JSON.stringify({contratoId:c.id,tipo,texto:atual()})}).catch(()=>{})},
     liga(mudou){const t=$("#envTxt");t.addEventListener("input",()=>{confere();mudou&&mudou()});
       document.querySelectorAll("[data-cod]").forEach(i=>i.addEventListener("input",()=>{const k=i.dataset.cod,velho=v[k],novo=arruma(k,i.value);v[k]=novo;
-        if(t.value===limpo)t.value=limpo=preenche(modelo,v)+sufixoAgora;
+        if(t.value===limpo)t.value=limpo=preenche(modelo,v)+sufixo;
         else{ // acha o trecho pelo que vem antes do código no modelo
           const partes=modelo.split("{"+k+"}").slice(0,-1).map(x=>x.slice(x.lastIndexOf("}")+1).slice(-30));let achou=false;
           for(const p of partes){const j=t.value.indexOf(p+velho);if(j>=0){t.value=t.value.slice(0,j)+p+novo+t.value.slice(j+p.length+velho.length);achou=true}}
@@ -1343,26 +1339,20 @@ function editorEnvio(c,tipo,vals,sufixo=""){
         t.dispatchEvent(new Event("input"))}));confere()}};
 }
 const foneCli=cl=>{const t=String(cl.telefone||"").replace(/\D/g,"");return t.length>=10&&t.length<=11?"55"+t:t};
-// Resumo: administrador e operador podem mudar antes de mandar. Na simulação, leva o link para o cliente responder.
+// Resumo: administrador e operador podem mudar antes de mandar.
 async function enviarResumo(cid){
   const c=S.contratos.find(x=>x.id===cid);if(!c)return;
-  const lk=c.comprovante?await linkComp(c):null,ac=c.simulacao&&!c.aceite?await linkAceite(c):null,cl=cli(c.clienteId);
-  const ed=editorEnvio(c,"resumo",valsResumo(c),lk?lk.linha:ac?ac.linha:""),full=foneCli(cl),link=()=>`https://wa.me/${full}?text=${encodeURIComponent(ed.atual())}`,ev=lk?envioComp(c,full,ed.atual,lk):null;
+  const lk=c.comprovante?await linkComp(c):null,cl=cli(c.clienteId);
+  const ed=editorEnvio(c,"resumo",valsResumo(c),lk?lk.linha:""),full=foneCli(cl),link=()=>`https://wa.me/${full}?text=${encodeURIComponent(ed.atual())}`,ev=lk?envioComp(c,full,ed.atual,lk):null;
   openModal(`<h3>Enviar resumo · ${esc(cl.nome)}</h3><div class="muted">${esc(cl.telefone||"sem telefone")}</div>
   ${pixRota(rotaDoc(c))?"":`<div class="banner" style="margin:0">A chave Pix para pagamento está vazia em Configurações.</div>`}
-  ${ac&&ac.linha?`<label class="f" style="flex-direction:row;align-items:center;gap:8px;font-weight:500;color:var(--fg)"><input type="checkbox" id="comLink" style="width:auto" checked>Mandar junto o link para o cliente tocar em Estou de acordo (vale ${ac.dias} dias)</label>`:""}
   ${ed.html}
   ${zapInfo(c)}${ev?(podeZap(c)?`<p class="muted" style="margin:0;font-size:12.5px">Pelo WhatsApp da rota, o comprovante vai junto como arquivo, sem o link.</p>`:ev.aviso):c.simulacao?"":`<p class="muted" style="margin:0;font-size:12.5px">Este contrato ainda não tem comprovante do Pix: vai só o texto. Anexe o comprovante no contrato para mandar os dois juntos.</p>`}
   <div class="row end"><button data-act="close">Fechar</button><button id="cpRes">Copiar texto</button>${full&&!ev?`<a class="btn ${podeZap(c)?"":"pri"}" id="waRes" target="_blank" rel="noopener">${podeZap(c)?"Abrir no meu WhatsApp":"Abrir no WhatsApp"}</a>`:""}${ev?ev.botoes:btnZap(c)}</div>`);
   if(ev)ev.liga();ligaZap(cid,()=>lk?ed.atual().replace(lk.linha,""):ed.atual(),!!lk,null,"resumo");
   const w=$("#waRes");if(w)w.href=link();ed.liga(()=>{if(w)w.href=link()});
   for(const b of ["#waRes","#waComp","#shComp"])$(b)?.addEventListener("click",ed.saiu);
-  if($("#comLink"))$("#comLink").onchange=e=>ed.trocaSufixo(e.target.checked?ac.linha:"");
   $("#cpRes").onclick=()=>{copiar(ed.atual(),"Resumo copiado");ed.saiu()};
-}
-async function linkAceite(c){
-  try{const r=await fetch("/api/simulacao/"+encodeURIComponent(c.id)+"/link");if(!r.ok)throw 0;const j=await r.json();return {linha:"\n\nConfira as condições e toque em *Estou de acordo* neste link:\n"+location.origin+j.caminho,dias:j.dias}}
-  catch(_){toast("Não deu para gerar o link da resposta. A mensagem vai sem ele.");return {linha:"",dias:0}}
 }
 // Parcela atrasada: abre os campos de multa (R$ e/ou %) e de juros por dia (só quando o contrato não tem mora própria, que já é
 // automática). No fim pergunta se atrela ao contrato: "sim" grava na parcela; "não" vale só para este recebimento ou mensagem.
@@ -1660,8 +1650,7 @@ document.addEventListener("click",async e=>{
     case"novoContrato":formContrato(a.dataset.cli);break;
     case"simEditar":formContrato(null,id);break;
     case"simAprovar":aprovarSim(id);break;
-    case"simDescartar":confirmar("Descartar esta simulação? Ela some da lista e o link enviado ao cliente deixa de valer.",async()=>{try{await del("contratos",id);closeTop();toast("Simulação descartada")}catch(_){}},"Descartar");break;
-    case"verSims":ui.conSt="simulacao";ui.conRota=ui.dRota;location.hash="contratos";break;
+    case"simDescartar":confirmar("Descartar esta simulação? Ela some da lista.",async()=>{try{await del("contratos",id);closeTop();toast("Simulação descartada")}catch(_){}},"Descartar");break;
     case"pixTexto":{const c=S.contratos.find(x=>x.id===id),p=c&&c.pixDiferente;if(p)openModal(`<h3>Mensagem sem a chave da rota</h3><div class="muted">${esc(cli(c.clienteId).nome)} · ${esc(p.por||"")}, ${quandoBR(p.em)} · chave da rota: ${esc(p.chave||"")}</div><div class="msgbox" style="overflow-wrap:anywhere">${esc(p.texto||"")}</div><div class="row end"><button data-act="close">Fechar</button></div>`);break}
     case"pixVisto":try{await upd("contratos",id,{pixDiferente:null});toast("Aviso retirado. O registro continua na Auditoria.")}catch(_){}break;
     case"pagar":{const c=S.contratos.find(x=>x.id===id);

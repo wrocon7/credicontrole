@@ -23,14 +23,10 @@ const igual = (a, b) => canonico(a) === canonico(b);
 // O que define a dívida: depois de criado o contrato, só o administrador mexe.
 const FIXOS_CONTRATO = ["clienteId", "valor", "taxa", "modalidade", "dataContrato", "primeiroVenc", "periodicidade", "nParcelas", "multa", "mora", "parcelaFixa"];
 
-// Simulação: o contrato antes de o cliente aceitar. termos = o que o cliente está aceitando (em texto, para comparar e assinar).
-export const termos = c => canonico([FIXOS_CONTRATO.map(k => c[k] ?? null), c.vencimento ?? null, (c.parcelas || []).map(p => [p.n, p.venc, p.valor])]);
-// Campos que só o servidor preenche, seja quem for que grave: a resposta do cliente pelo link e quem aprovou.
-// Mudar as condições de uma simulação apaga a resposta que o cliente já tinha dado.
+// Simulação: o contrato antes de alguém da rota (ou o administrador) aprovar. Quem aprovou e quando, só o servidor preenche.
 export function controlaSimulacao(u, antes, novo) {
-  const aprova = !!antes?.simulacao && !novo.simulacao, mudou = !!antes?.simulacao && termos(antes) !== termos(novo);
-  const vale = { aceite: mudou ? null : antes?.aceite, recusa: mudou ? null : antes?.recusa, aprovadoEm: antes?.aprovadoEm, aprovadoPor: antes?.aprovadoPor };
-  if (aprova) Object.assign(vale, { aprovadoEm: new Date().toISOString(), aprovadoPor: u.nome || "" });
+  const aprova = !!antes?.simulacao && !novo.simulacao;
+  const vale = aprova ? { aprovadoEm: new Date().toISOString(), aprovadoPor: u.nome || "" } : { aprovadoEm: antes?.aprovadoEm, aprovadoPor: antes?.aprovadoPor };
   for (const [k, v] of Object.entries(vale)) { if (v == null) delete novo[k]; else novo[k] = v; }
   if (aprova) novo.pendente = true; // aprovar leva para Aguardando Pix, nunca direto para ativo
   if (u.papel !== "admin") { if (antes?.pixDiferente == null) delete novo.pixDiferente; else novo.pixDiferente = antes.pixDiferente; }
