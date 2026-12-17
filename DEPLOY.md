@@ -374,3 +374,12 @@ O script cria o usuário `volume@teste.local` e grava a senha em `login-volume.t
 - **Chave Pix trocada na mensagem (dez/2026):** `conferePix` roda no envio pelo WhatsGW e em `POST /api/mensagem-aberta`
   (copiar, abrir no WhatsApp, compartilhar). Sem a chave da rota no texto: auditoria `pix_diferente_na_mensagem` e, se foi
   operador, `pixDiferente` no contrato, que aparece no Painel do administrador.
+- **Parcela nova com o resto (dez/2026):** na última parcela em aberto paga a menor, "Criar nova parcela" grava uma parcela
+  `extra: true` no fim (n = última + 1, vencimento um período depois), com `acrescimos[0]` = o que faltou + os juros e
+  `capital` = o capital que faltou; a parcela paga leva `repasse.para`. Parcelas extra ficam fora da tabela de amortização
+  (`amortBase` conta só as originais). O operador pode criar (`parcelaNovaOk` em `regras.js`); o estorno apaga a extra vazia.
+- **Confirmação ao quitar (dez/2026):** `confirmaQuitar` antes de gravar o pagamento que deixa todas as parcelas pagas ou zera
+  o saldo devedor. Só na tela.
+- **Sino de quitados (dez/2026):** só o administrador. `quitacao(c)` = último pagamento (dia, `criadoEm` da transação e
+  `criadoPorNome`). A última olhada de cada administrador fica em `config/sino` (`visto {idUsuario: ISO}`), separada de
+  `config/geral` porque salvar Configurações regrava o documento inteiro.

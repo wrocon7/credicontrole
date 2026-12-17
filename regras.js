@@ -67,7 +67,7 @@ export function proibido(u, op, col, antes, novo, opc = {}) {
     const am = antes.movimentos || [], nm = novo.movimentos || [];
     if (am.some((m, i) => !igual(m, nm[i]))) return pagos;
     const ap = antes.parcelas || [], np = novo.parcelas || [];
-    if (ap.length !== np.length) return "Só o administrador altera as parcelas de um contrato.";
+    if (np.length !== ap.length && !(np.length === ap.length + 1 && parcelaNovaOk(ap, np))) return "Só o administrador altera as parcelas de um contrato.";
     for (let i = 0; i < ap.length; i++) {
       const p = ap[i], q = np[i] || {}, pp = p.pagamentos || [], qp = q.pagamentos || [];
       if (p.n !== q.n) return "Só o administrador altera as parcelas de um contrato.";
@@ -95,6 +95,17 @@ export function proibido(u, op, col, antes, novo, opc = {}) {
     }
   }
   return null;
+}
+
+// Última parcela paga a menor com "criar nova parcela": a parcela nova vem no fim, marcada como extra, sem pagamento,
+// com o valor exato do que faltou mais os juros, e ligada a um pagamento novo da parcela anterior (repasse.para).
+function parcelaNovaOk(ap, np) {
+  const q = np[np.length - 1], ac = q?.acrescimos || [];
+  if (!q || q.extra !== true || q.quitada || (q.pagamentos || []).length || (q.remarcacoes || []).length || q.multaFixa || q.moraDia) return false;
+  if (q.n !== Math.max(0, ...ap.map(p => p.n)) + 1 || ac.length !== 1) return false;
+  if (!(Math.abs(q.valor - (+ac[0].valor || 0) - (+ac[0].juros || 0)) < 0.005)) return false;
+  const velhas = np.slice(0, ap.length), novos = velhas.flatMap((x, i) => (x.pagamentos || []).slice((ap[i].pagamentos || []).length));
+  return velhas.every(x => x.quitada) && novos.some(g => g.txId && g.txId === ac[0].txId && g.repasse?.para === q.n);
 }
 
 // Confere o formato do que vai ser gravado: número onde a tela faz conta, data onde a tela compara datas. Um valor

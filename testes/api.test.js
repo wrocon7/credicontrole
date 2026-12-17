@@ -303,6 +303,17 @@ try {
   confere("pagamento a menor sem motivo, com juros e capital escolhidos, leva o que faltou para a próxima parcela", pm.status === 200, JSON.stringify(pm.body));
   confere("operador não estorna o repasse", (await chama("PATCH", k4, { parcelas: [q1, q2] }, opc)).status === 403);
   confere("administrador estorna o repasse", (await chama("PATCH", k4, { parcelas: [q1, q2] }, adm)).status === 200);
+  // última parcela paga a menor: o resto vira uma parcela nova, um mês depois, com os juros de mais um mês
+  const u1 = { n: 1, venc: "2026-02-10", valor: 1300, pagamentos: [] }, kResto = "/api/doc/contratos/kResto";
+  await chama("PUT", kResto, { clienteId: "cx", valor: 1000, taxa: 30, modalidade: "juros", periodicidade: "mensal", dataContrato: "2026-01-10", parcelas: [u1] }, adm);
+  const novaP = (valor, extra = {}) => ({ parcelas: [
+    { ...u1, valor: 500, valorOriginal: 1300, quitada: true, pagamentos: [{ data: "2026-02-10", valor: 500, juros: 300, capital: 200, txId: "tn", repasse: { valor: 800, juros: 240, reduz: 800, para: 2 } }] },
+    { n: 2, venc: "2026-03-10", valor, pagamentos: [], extra: true, acrescimos: [{ de: 1, valor: 800, juros: 240, txId: "tn", capital: 800 }], ...extra }] });
+  confere("operador não cria parcela nova com valor a mais", (await chama("PATCH", kResto, novaP(1100), opc)).status === 403);
+  confere("operador não cria parcela nova já quitada", (await chama("PATCH", kResto, novaP(1040, { quitada: true }), opc)).status === 403);
+  confere("operador não acrescenta parcela solta", (await chama("PATCH", kResto, { parcelas: [u1, { n: 2, venc: "2026-03-10", valor: 50, pagamentos: [], extra: true }] }, opc)).status === 403);
+  const nv = await chama("PATCH", kResto, novaP(1040), opc);
+  confere("operador cria a parcela nova com o capital que faltou e os juros de mais um mês", nv.status === 200, JSON.stringify(nv.json));
   confere("operador não cancela contrato", (await chama("PATCH", k1, { cancelado: true }, opc)).status === 403);
   const baixa = { perda: { em: "2026-02-11", motivo: "sumiu", por: "Adm", capital: 100, criadoEm: "2026-02-11T12:00:00.000Z" } };
   confere("operador não dá baixa como perda", (await chama("PATCH", k1, baixa, opc)).status === 403);
