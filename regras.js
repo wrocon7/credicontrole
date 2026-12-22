@@ -149,7 +149,9 @@ export function invalido(col, id, d) {
       if (!Array.isArray(d.parcelas) || !d.parcelas.length || d.parcelas.length > 400) return "Parcelas inválidas.";
       for (const p of d.parcelas) {
         if (!p || !Number.isInteger(p.n) || !dataISO(p.venc) || !numero(p.valor) || p.valor < 0) return "Parcela inválida.";
-        if (!Array.isArray(p.pagamentos ?? []) || (p.pagamentos || []).some(g => !pagamentoOk(g))) return "Pagamento inválido: confira valor e data.";
+        // pagamento de R$ 0 só quando é todo desconto (parcela antecipada sem os juros e sem capital nela)
+        const soDesconto = g => g && typeof g === "object" && dataISO(g.data) && g.valor === 0 && numero(g.desconto) && g.desconto > 0;
+        if (!Array.isArray(p.pagamentos ?? []) || (p.pagamentos || []).some(g => !pagamentoOk(g) && !soDesconto(g))) return "Pagamento inválido: confira valor e data.";
         // pagamento a menor: motivo obrigatório; o que faltou e os juros não são negativos
         if ((p.pagamentos || []).some(g => (g.motivo != null && (typeof g.motivo !== "string" || g.motivo.length > 300)) ||
           (g.repasse != null && (typeof g.repasse !== "object" || !numero(g.repasse.valor) || g.repasse.valor <= 0 || !numero(g.repasse.reduz) || g.repasse.reduz < 0 || !numero(g.repasse.juros) || g.repasse.juros < 0))))

@@ -314,6 +314,18 @@ try {
   confere("operador não acrescenta parcela solta", (await chama("PATCH", kResto, { parcelas: [u1, { n: 2, venc: "2026-03-10", valor: 50, pagamentos: [], extra: true }] }, opc)).status === 403);
   const nv = await chama("PATCH", kResto, novaP(1040), opc);
   confere("operador cria a parcela nova com o capital que faltou e os juros de mais um mês", nv.status === 200, JSON.stringify(nv.json));
+  // quitar antes: a parcela futura sem capital e sem os juros fica paga com R$ 0 e todo o valor em desconto
+  const a1 = { n: 1, venc: "2026-02-10", valor: 300, pagamentos: [] }, a2 = { n: 2, venc: "2026-03-10", valor: 1300, pagamentos: [] }, kAnt = "/api/doc/contratos/kAnt";
+  await chama("PUT", kAnt, { clienteId: "cx", valor: 1000, taxa: 30, modalidade: "juros", dataContrato: "2026-01-10", parcelas: [a1, a2] }, adm);
+  const antes = (g2) => ({ parcelas: [{ ...a1, quitada: true, pagamentos: [{ data: "2026-02-10", valor: 300, juros: 300, capital: 0, txId: "ta1", antecipado: true }] }, { ...a2, quitada: true, pagamentos: [g2] }] });
+  confere("pagamento de R$ 0 sem desconto é recusado", (await chama("PATCH", kAnt, antes({ data: "2026-02-10", valor: 0, juros: 0, capital: 0 }), adm)).status === 400);
+  confere("operador não quita antes com desconto", (await chama("PATCH", kAnt, antes({ data: "2026-02-10", valor: 1000, juros: 0, capital: 1000, txId: "ta2", desconto: 300 }), opc)).status === 403);
+  const qa = await chama("PATCH", kAnt, antes({ data: "2026-02-10", valor: 1000, juros: 0, capital: 1000, txId: "ta2", antecipado: true, desconto: 300, descontoPor: "Adm" }), adm);
+  confere("administrador quita antes sem os juros das parcelas futuras", qa.status === 200, JSON.stringify(qa.json));
+  const a3 = { n: 3, venc: "2026-04-10", valor: 300, pagamentos: [] };
+  await chama("PUT", kAnt, { clienteId: "cx", valor: 1000, taxa: 30, modalidade: "juros", dataContrato: "2026-01-10", parcelas: [a1, a3, a2] }, adm);
+  const zero = await chama("PATCH", kAnt, { parcelas: [a1, { ...a3, quitada: true, pagamentos: [{ data: "2026-02-10", valor: 0, juros: 0, capital: 0, antecipado: true, desconto: 300, descontoPor: "Adm" }] }, a2] }, adm);
+  confere("parcela antecipada só com desconto (R$ 0) é aceita", zero.status === 200, JSON.stringify(zero.json));
   confere("operador não cancela contrato", (await chama("PATCH", k1, { cancelado: true }, opc)).status === 403);
   const baixa = { perda: { em: "2026-02-11", motivo: "sumiu", por: "Adm", capital: 100, criadoEm: "2026-02-11T12:00:00.000Z" } };
   confere("operador não dá baixa como perda", (await chama("PATCH", k1, baixa, opc)).status === 403);

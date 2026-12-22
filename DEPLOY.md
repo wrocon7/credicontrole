@@ -383,3 +383,7 @@ O script cria o usuário `volume@teste.local` e grava a senha em `login-volume.t
 - **Sino de quitados (dez/2026):** só o administrador. `quitacao(c)` = último pagamento (dia, `criadoEm` da transação e
   `criadoPorNome`). A última olhada de cada administrador fica em `config/sino` (`visto {idUsuario: ISO}`), separada de
   `config/geral` porque salvar Configurações regrava o documento inteiro.
+- **Quitar antes e antecipar parcelas (dez/2026):** só o administrador (`formAntecipar`). Cada parcela escolhida recebe um
+  pagamento com `antecipado: true`, o capital que falta dela e a parte do juros cobrado (distribuído das primeiras para as
+  últimas); o resto vira `desconto`. Pagamento de R$ 0 é aceito só quando tem `desconto > 0` (`invalido` em `regras.js`) e
+  não gera lançamento no caixa.

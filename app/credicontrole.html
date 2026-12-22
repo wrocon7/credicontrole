@@ -456,7 +456,9 @@ const blocoAcoes=c=>{const k=c.comprovante,ch=cli(c.clienteId).chavePix,adm=souA
     ch?`<button class="pri" data-act="copiarPix" data-id="${c.clienteId}">Copiar chave Pix</button>`:"",
     k?`<a class="btn pri" href="/api/comprovante/${encodeURIComponent(c.id)}" target="_blank" rel="noopener">Ver comprovante</a><button class="pri" data-act="enviarComp" data-id="${c.id}">Enviar comprovante ao cliente</button>`
       :`<button class="pri" data-act="anexarComp" data-id="${c.id}">Anexar comprovante</button>`,
-    c.cancelado?"":`<button class="pri" data-act="resumo" data-id="${c.id}">Enviar resumo do contrato</button>`].join("");
+    c.cancelado?"":`<button class="pri" data-act="resumo" data-id="${c.id}">Enviar resumo do contrato</button>`,
+    ...(()=>{const ab=adm&&!isSaldo(c)&&!c.cancelado&&!c.pendente&&!c.simulacao?(c.parcelas||[]).filter(p=>!quitadaP(p)).length:0;
+      return [ab?`<button class="pri" data-act="quitarAntes" data-id="${c.id}">Quitar contrato</button>`:"",ab>1?`<button data-act="anteciparP" data-id="${c.id}">Antecipar parcelas</button>`:""]})()].join("");
   const nota=[pend&&!adm?"Aguardando o administrador confirmar o Pix.":"",k?`Comprovante anexado em ${diaDe(k.em)} às ${horaDe(k.em)}${k.por?" por "+esc(k.por):""}${adm?` <button type="button" class="sm" data-act="anexarComp" data-id="${c.id}" style="margin-left:6px">Trocar comprovante</button>`:""}`:""].filter(Boolean).join(" · ");
   return `<div class="panel"><div class="body"><div class="acoes">${bt}</div>${nota?`<div class="muted" style="font-size:12.5px;margin-top:8px">${nota}</div>`:""}</div></div>`};
 const linhaDl=([k,v])=>`<div${k==="Valor emprestado"?' class="dest"':""}><span>${k}</span><b>${v}</b></div>`;
@@ -1525,6 +1527,59 @@ function formPagar(cid,n,extra=0){
       closeTop();toast(quitar?"Contrato quitado com desconto de "+money(faltou)+" nos juros":!menor?"Parcela quitada":nova?`Nova parcela ${nx.n} criada: ${money(r2(faltou+juros))}, vence ${fdate(nx.venc)}`:nx?`Pagamento menor registrado: ${money(r2(faltou+juros))} foram para a parcela ${nx.n}`:"Pagamento parcial registrado");if($(".drawer"))verContrato(cid)}catch(_){}};
     if(parcelas.every(quitadaP))confirmaQuitar(c2,[["Parcela",`${n}/${parcelas.length}`],["Recebendo agora",money(v)],quitar?["Desconto nos juros",money(faltou)]:null],grava);else grava()};
 }
+// Quitar o contrato ou antecipar parcelas (só o administrador): o cliente paga agora as parcelas escolhidas, a partir da
+// primeira em aberto. O capital vem de cada parcela e fica fixo; os juros das parcelas que ainda não venceram podem ser
+// tirados, e o juros cobrado pode ser editado. O que não foi cobrado vira desconto nos juros, parcela por parcela.
+function formAntecipar(cid,tudo){
+  const c=S.contratos.find(x=>x.id===cid);if(!c||isSaldo(c)||!souAdmin())return;
+  const ab=c.parcelas.filter(p=>!quitadaP(p)),N=c.parcelas.length;if(!ab.length)return;
+  const titulo=tudo?"Quitar contrato":"Antecipar parcelas";
+  openModal(`<h3>${titulo} · ${esc(cli(c.clienteId).nome)}</h3>
+  <form id="fAnt" class="form">
+  ${tudo?"":`<label class="f full">Quantas parcelas o cliente paga agora<select name="qtd">${ab.slice(1).map((p,i)=>`<option value="${i+2}">${i+2} parcelas (da ${ab[0].n} à ${p.n}, até ${fdate(p.venc)})${i+2===ab.length?" · todas: quita o contrato":""}</option>`).join("")}</select></label>`}
+  <div class="full" style="border:1px solid var(--line);border-radius:10px;padding:10px 12px"><b id="aPerg"></b>
+    <label style="display:flex;gap:6px;align-items:center;font-weight:400;margin-top:6px"><input type="radio" name="tira" value="sim" checked style="width:auto">Sim, cobrar só os juros das parcelas já vencidas (ou que vencem hoje)</label>
+    <label style="display:flex;gap:6px;align-items:center;font-weight:400"><input type="radio" name="tira" value="nao" style="width:auto">Não, cobrar todos os juros</label></div>
+  <div class="calc full" id="aTab"></div>
+  <label class="f">Capital (R$)<input name="cap" type="number" step="0.01" readonly tabindex="-1" style="background:var(--surface-2,#f3f5f3)"></label>
+  <label class="f">Juros cobrado (R$)<input name="jur" type="number" step="0.01" min="0"></label>
+  <label class="f full">Valor recebido (R$)<input name="valor" type="number" step="0.01" readonly tabindex="-1" style="font-weight:700;font-size:1.15em;background:var(--surface-2,#f3f5f3)"></label>
+  <label class="f">Data do pagamento<input name="data" type="date" required value="${today()}"></label>
+  <label class="f">Forma<select name="forma"><option>Pix</option><option>Dinheiro</option><option>Transferência</option><option>Cartão</option></select></label>
+  <p class="full muted" id="aRes" style="margin:0"></p>
+  <div class="row end full"><button type="button" data-act="close">Cancelar</button><button class="pri" type="submit">${tudo?"Quitar contrato":"Registrar antecipação"}</button></div></form>`);
+  const f=$("#fAnt"),F=k=>f.elements[k];let jMexeu=false;
+  // as parcelas escolhidas, com o capital que falta e os juros (com multa e juros de atraso) de cada uma
+  const linhas=(cc,dt)=>{const a=cc.parcelas.filter(p=>!quitadaP(p)),k=tudo?a.length:Math.min(a.length,+F("qtd").value||2);
+    return a.slice(0,k).map(p=>{const e=encargos(p,cc,dt),cap=Math.min(capFalta(cc,p),e.devido);return {p,e,cap,jur:Math.max(0,r2(e.devido-cap)),vencida:p.venc<=dt}})};
+  const conta=()=>{const dt=F("data").value||today(),L=linhas(c,dt),cap=r2(L.reduce((a,x)=>a+x.cap,0)),cheio=r2(L.reduce((a,x)=>a+x.jur,0));
+    const tira=f.querySelector("[name=tira]:checked").value==="sim",sug=tira?r2(L.filter((x,i)=>x.vencida||i===0).reduce((a,x)=>a+x.jur,0)):cheio;
+    $("#aPerg").textContent=tudo?"Remover os juros das demais parcelas?":"Remover os juros das parcelas antecipadas?";
+    if(!jMexeu)F("jur").value=sug.toFixed(2);
+    const j=Math.max(0,r2(+F("jur").value||0));F("cap").value=cap.toFixed(2);F("valor").value=r2(cap+j).toFixed(2);
+    $("#aTab").innerHTML=L.map(x=>`<div><span>Parcela ${x.p.n}/${N} · ${fdate(x.p.venc)}${x.e.atraso?` · ${x.e.atraso} dia${x.e.atraso>1?"s":""} de atraso`:""}</span><span>capital ${money(x.cap)} + juros ${money(x.jur)}</span></div>`).join("")+`<div class="t"><span>Valor cheio</span><span>${money(r2(cap+cheio))}</span></div>`;
+    const desc=r2(cheio-j),quita=L.length===c.parcelas.filter(p=>!quitadaP(p)).length;
+    $("#aRes").innerHTML=j>cheio+0.009?`<span style="color:var(--bad)">O juros cobrado passa do juros cheio (${money(cheio)}).</span>`
+      :`${L.length} parcela${L.length>1?"s ficam pagas":" fica paga"}${quita?" e o contrato fica <b>quitado</b>":""}.${desc>0.009?` Desconto nos juros: <b>${money(desc)}</b> (entra em Descontos concedidos).`:""}`;
+    return {L,cap,cheio,j,desc,quita}};
+  f.addEventListener("input",e=>{if(e.target.name==="jur")jMexeu=true;conta()});
+  f.addEventListener("change",e=>{if(e.target.name==="tira"||e.target.name==="qtd")jMexeu=false;conta()});conta();setTimeout(()=>F("jur").focus(),0);
+  f.onsubmit=async ev=>{ev.preventDefault();const d=formData(f);
+    const c2=S.contratos.find(x=>x.id===cid);if(!c2||c2.cancelado){closeTop();return}
+    const dt=d.data||today(),L=linhas(c2,dt),cheio=r2(L.reduce((a,x)=>a+x.jur,0)),j=Math.max(0,r2(+d.jur||0));
+    if(!L.length){closeTop();toast("Não há parcela em aberto.");return}
+    if(j>cheio+0.009){toast(`O juros cobrado passa do juros cheio (${money(cheio)}).`);return}
+    // o juros cobrado vai primeiro para as primeiras parcelas; o resto de cada uma vira desconto
+    let resta=j;const nome=cli(c2.clienteId).nome,quem=eu().nome||"",ops=[],agora=new Date().toISOString();
+    const pagos=new Map(L.map(x=>{const jur=r2(Math.min(resta,x.jur));resta=r2(resta-jur);const v=r2(x.cap+jur),desconto=r2(x.jur-jur),txId=v>0?uid("tx"):null;
+      const multa=x.e.atraso>0?Math.max(0,Math.min(jur,r2(x.e.multa+x.e.mora))):0;
+      if(txId)ops.push({op:"gravar",col:"transacoes",id:txId,dados:{tipo:"entrada",valor:v,data:dt,categoria:"Recebimento de parcela",descricao:`Parcela ${x.p.n}/${c2.parcelas.length} · ${nome} · ${tudo?"quitação antecipada":"antecipação"} · capital ${money(x.cap)} (juros ${money(jur)})${desconto>0?` · desconto de ${money(desconto)} nos juros`:""}`,forma:d.forma,contratoId:cid,clienteId:c2.clienteId,rota:rotaCli(c2.clienteId),juros:jur,capital:x.cap,...(multa>0?{multa}:{}),criadoEm:agora}});
+      return [x.p.n,{data:dt,valor:v,forma:d.forma,juros:jur,capital:x.cap,antecipado:true,...(txId?{txId}:{}),...(multa>0?{multa}:{}),...(desconto>0?{desconto,descontoPor:quem}:{})}]}));
+    const parcelas=c2.parcelas.map(p=>pagos.has(p.n)?{...p,pagamentos:[...(p.pagamentos||[]),pagos.get(p.n)],quitada:true}:p);
+    const desc=r2(cheio-j),grava=async()=>{try{await gravaJuntos([{op:"mesclar",col:"contratos",id:cid,dados:{parcelas}},...ops]);
+      closeTop();toast(parcelas.every(quitadaP)?"Contrato quitado"+(desc>0?" com desconto de "+money(desc)+" nos juros":""):`${L.length} parcelas antecipadas`);if($(".drawer"))setTimeout(()=>verContrato(cid),300)}catch(_){}};
+    if(parcelas.every(quitadaP))confirmaQuitar(c2,[["Parcelas pagas agora",L.map(x=>x.p.n).join(", ")],["Recebendo agora",money(r2(L.reduce((a,x)=>a+x.cap,0)+j))],desc>0?["Desconto nos juros",money(desc)]:null],grava);else grava()};
+}
 function formPagarSaldo(cid){
   let c=S.contratos.find(x=>x.id===cid);if(!c)return;
   const x0=extrato(c),t=today();
@@ -1709,6 +1764,8 @@ document.addEventListener("click",async e=>{
       if(c&&c.pendente){toast("Este contrato ainda aguarda a confirmação do Pix.");break}
       isSaldo(c)?formPagarSaldo(id):perguntaMulta(id,n,x=>formPagar(id,n,x));break}
     case"tirarMulta":tirarMulta(id,n);break;
+    case"quitarAntes":formAntecipar(id,true);break;
+    case"anteciparP":formAntecipar(id,false);break;
     case"confirmarPix":formConfirmarPix(id);break;
     case"cobrar":perguntaMulta(id,n,(x,m)=>mensagem(id,n,x,m));break;
     case"avisarZap":{const x=lembretesHoje().find(y=>y.id===id);if(!x||x.aviso)break;a.disabled=true;a.textContent="Enviando…";
