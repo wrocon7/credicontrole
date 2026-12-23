@@ -393,3 +393,9 @@ O script cria o usuário `volume@teste.local` e grava a senha em `login-volume.t
   porcentagem do relatório sair sobre a operação inteira.
 - **Relatórios novos (dez/2026):** Fechamento do dia (`ui.relDia`, por forma e rota), Fluxo de caixa previsto (`abertas()`
   nas próximas 8 semanas) e Descontos. `SEM_PER` lista os relatórios que não usam o período.
+- **Cobrança (dez/2026):** coleção nova `contatos` (histórico do cliente): `{clienteId, contratoId?, quando, tipo
+  (lembrete|cobranca|resumo|comprovante|contato), canal, resultado?, promessa?, valorPrometido?, obs?, por}`. O servidor grava
+  sozinho os envios pela rota (`/api/whats/enviar` com tipo) e os lembretes automáticos que deram certo; a tela grava o que
+  foi aberto no WhatsApp e os contatos à mão. O operador cria e não altera. Promessa em pé (`promessa >= hoje`) faz o lembrete
+  automático do contrato pular. Régua: `textosRotas[rota].lembrete` e `config/geral.msgLembrete`; sem eles, o lembrete
+  usa a cobrança. Lembrete = vencimento hoje ou no futuro; cobrança = já vencido.

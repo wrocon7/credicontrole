@@ -200,7 +200,7 @@ td.dest{background:var(--accent-soft)}td.dest b{font-size:15px}
 <script>
 (function(){
 "use strict";
-const S={clientes:[],contratos:[],transacoes:[],config:{},sino:{},avisos:[],lemb:{},loaded:{}};
+const S={clientes:[],contratos:[],transacoes:[],config:{},sino:{},avisos:[],contatos:[],lemb:{},loaded:{}};
 let db=null, canWrite=true, view="dashboard", sub={};
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -274,7 +274,7 @@ const pixRota=rota=>String((cfg("pixRotas")||{})[rota]||"").trim()||pixEmpresa()
 // texto geral (tipo: "resumo" ou "cobranca"). Textos salvos antes dos códigos {multa} e {juros} traziam o valor escrito: vira código.
 const modeloGeral=tipo=>tipo==="resumo"?String(cfg("msgResumo")||"").trim().replace(/multa de R\$ ?50(?:,00)? \+ juros di[áa]rios/,"multa de {multa} + juros de {juros} ao dia")||MSG_RESUMO:String(cfg("msg")||"").trim()||MSG_COBRANCA;
 const textoProprio=(rota,tipo)=>String(((cfg("textosRotas")||{})[rota]||{})[tipo]||"").trim();
-const modeloRota=(rota,tipo)=>textoProprio(rota,tipo)||modeloGeral(tipo);
+const modeloRota=(rota,tipo)=>textoProprio(rota,tipo)||(tipo==="lembrete"?String(cfg("msgLembrete")||"").trim()||modeloRota(rota,"cobranca"):modeloGeral(tipo));
 // multaFixa (R$), multa (%) ou mora (% ao dia): o da rota; vazio = o geral
 const encRota=(rota,k)=>((cfg("encargosRotas")||{})[rota]||{})[k]??cfg(k);
 const preenche=(t,v)=>t.replace(/\{(\w+)\}/g,(m,k)=>v[k]??m);
@@ -489,6 +489,7 @@ async function boot(){
   // lembretes: dias de aviso (config/lembretes) e quem já foi avisado (avisos)
   db.doc("config/lembretes").onSnapshot(s=>{S.lemb=s.exists?s.data():{};render()},err);
   db.collection("avisos").limit(1000).onSnapshot(s=>{S.avisos=s.docs.map(d=>({id:d.id,...d.data()}));render()},err);
+  db.collection("contatos").limit(1000).onSnapshot(s=>{S.contatos=s.docs.map(d=>({id:d.id,...d.data()}));render()},err);
 }
 function err(e){toast("Erro no banco de dados: "+(e&&e.message||e))}
 async function put(col,obj){
@@ -771,7 +772,7 @@ function viewInad(R="todas"){
   const nota=`<p class="muted" style="margin-top:0">Entram aqui contratos com ${cd} dia${cd>1?"s":""} ou mais de atraso e os marcados como inadimplentes. O corte de dias fica em Configurações.</p>`;
   if(!rows.length)return nota+`<section class="panel"><div class="empty"><b>Nenhum cliente inadimplente</b>Quando um contrato passar do corte de dias, ou for marcado como inadimplente, ele aparece aqui.</div></section>`;
   return nota+`<div class="kpis">${kpi("Clientes inadimplentes",rows.length,"no corte de dias ou marcados")}${kpi("Contratos",new Set(at.map(x=>x.c.id)).size,"em aberto")}${kpi("Total devido hoje",money(tot),"com encargos","bad")}${kpi("Maior atraso",rows[0].max+" dias",rows[0].c.nome)}</div>
-  <section class="panel"><div class="tbl"><table><thead><tr><th>Cliente</th><th>Telefone</th><th class="num">Parcelas</th><th class="num">Dias de atraso</th><th class="num">Valor original</th><th class="num">Encargos</th><th class="num">Total devido</th><th>Motivo</th><th></th></tr></thead><tbody>${rows.map(r=>{const orig=r.xs.reduce((a,x)=>a+x.p.valor-x.e.pago,0);return `<tr><td><b>${esc(r.c.nome)}</b>${ex(r.c)}</td><td>${esc(r.c.telefone||"—")}</td><td class="num">${r.xs.length}</td><td class="num">${r.max?`<span class="pill ${r.max>30?"bad":"warn"}">${r.max}</span>`:'<span class="pill bad">marcado</span>'}</td><td class="num">${money(orig)}</td><td class="num">${money(r.tot-orig)}</td><td class="num"><b>${money(r.tot)}</b></td><td>${r.mot.length?esc(r.mot.join(" · ")):'<span class="muted">—</span>'}</td><td><div class="row"><button class="sm" data-act="cobrar" data-id="${r.xs[0].c.id}" data-n="${r.xs[0].p.n}">Cobrar</button><button class="sm" data-act="verContrato" data-id="${r.xs[0].c.id}">Contrato</button></div></td></tr>`}).join("")}</tbody></table></div></section>`;
+  <section class="panel"><div class="tbl"><table><thead><tr><th>Cliente</th><th>Telefone</th><th class="num">Parcelas</th><th class="num">Dias de atraso</th><th class="num">Valor original</th><th class="num">Encargos</th><th class="num">Total devido</th><th>Motivo</th><th></th></tr></thead><tbody>${rows.map(r=>{const orig=r.xs.reduce((a,x)=>a+x.p.valor-x.e.pago,0);return `<tr><td><b>${esc(r.c.nome)}</b>${ex(r.c)}${[...new Set(r.xs.map(x=>x.c))].map(pillProm).join("")}</td><td>${esc(r.c.telefone||"—")}</td><td class="num">${r.xs.length}</td><td class="num">${r.max?`<span class="pill ${r.max>30?"bad":"warn"}">${r.max}</span>`:'<span class="pill bad">marcado</span>'}</td><td class="num">${money(orig)}</td><td class="num">${money(r.tot-orig)}</td><td class="num"><b>${money(r.tot)}</b></td><td>${r.mot.length?esc(r.mot.join(" · ")):'<span class="muted">—</span>'}</td><td><div class="row"><button class="sm" data-act="cobrar" data-id="${r.xs[0].c.id}" data-n="${r.xs[0].p.n}">Cobrar</button><button class="sm" data-act="contato" data-id="${r.xs[0].c.id}">Contato</button><button class="sm" data-act="verContrato" data-id="${r.xs[0].c.id}">Contrato</button></div></td></tr>`}).join("")}</tbody></table></div></section>`;
 };
 // Lembretes de hoje: o que vence nos dias configurados (padrão: amanhã e hoje). "Abrir conversa" abre o WhatsApp de
 // quem está usando (celular ou WhatsApp Web) com a mensagem pronta, e marca o cliente como avisado.
@@ -781,22 +782,75 @@ function lembretesHoje(){
   const t=today(),ds=diasLemb(),av=new Map(S.avisos.map(a=>[a.id,a]));
   return abertas().map(x=>({...x,falta:days(t,x.p.venc)})).filter(x=>ds.includes(x.falta)).map(x=>{
     const cl=cli(x.c.clienteId),id=[x.c.id,isSaldo(x.c)?"saldo":x.p.n,x.p.venc,x.falta].join("_"),tel=telWa(cl.telefone),aviso=av.get(id);
-    return {...x,cl,id,tel,aviso,situacao:aviso?"avisado":cl.semLembrete?"recusa":!tel?"semtel":"avisar"};
+    return {...x,cl,id,tel,aviso,situacao:aviso?"avisado":promessaC(x.c)?.ativa?"promessa":cl.semLembrete?"recusa":!tel?"semtel":"avisar"};
   }).sort((a,b)=>a.falta-b.falta||String(a.cl.nome).localeCompare(String(b.cl.nome)));
+}
+/* ---------- histórico de contatos e promessa de pagamento ---------- */
+const RES_CONT={atendeu:"Atendeu",nao_atendeu:"Não atendeu",prometeu:"Prometeu pagar",recusou:"Recusou pagar"};
+const TIPO_CONT={lembrete:"Lembrete de vencimento",cobranca:"Mensagem de cobrança",resumo:"Resumo do contrato",comprovante:"Comprovante",contato:"Contato"};
+const CANAL_CONT={rota:"WhatsApp da rota",automatico:"envio automático",whatsapp:"WhatsApp",ligacao:"Ligação",visita:"Visita",outro:"Outro"};
+// o que foi registrado (contatos) mais os lembretes da tela antigos (avisos), do mais novo para o mais velho
+function contatosDe(f){
+  const av=S.avisos.filter(f).map(a=>({id:"av-"+a.id,quando:a.quando,clienteId:a.clienteId,contratoId:a.contratoId,tipo:a.falta<0?"cobranca":"lembrete",canal:a.pelaRota?"rota":"whatsapp",por:a.por}));
+  return [...S.contatos.filter(f),...av].sort((a,b)=>String(b.quando||"").localeCompare(String(a.quando||"")));
+}
+// a última promessa do contrato: em pé (data não passou) ou não cumprida (passou, sem pagamento desde a promessa e ainda em atraso)
+function promessaC(c){
+  const p=S.contatos.filter(x=>x.contratoId===c.id&&x.resultado==="prometeu"&&x.promessa).sort((a,b)=>String(b.quando).localeCompare(String(a.quando)))[0];
+  if(!p||c.cancelado)return null;
+  const st=statusC(c);if(st==="quitado"||st==="perdido")return null;
+  if(p.promessa>=today())return {p,ativa:true};
+  const desde=String(p.quando).slice(0,10),pagou=(c.parcelas||[]).some(q=>(q.pagamentos||[]).some(g=>(g.data||"")>=desde))||(c.movimentos||[]).some(m=>(m.data||"")>=desde);
+  return pagou||st!=="atrasado"?null:{p,ativa:false};
+}
+const pillProm=c=>{const x=promessaC(c);if(!x)return "";const v=x.p.valorPrometido?" · "+money(x.p.valorPrometido):"";
+  return x.ativa?` <span class="pill warn" title="Lembretes automáticos parados até a data">Promete pagar ${fdate(x.p.promessa)}${v}</span>`:` <span class="pill bad">Promessa não cumprida (${fdate(x.p.promessa)}${v})</span>`};
+// envio aberto no WhatsApp de quem usa (não dá para saber se foi enviado: registra que abriu)
+const anotaEnvio=(c,tipo)=>{if(canWrite)put("contatos",{id:uid("ct"),clienteId:c.clienteId,contratoId:c.id,quando:new Date().toISOString(),tipo,canal:"whatsapp",por:eu().nome||""}).catch(()=>{})};
+function histContatos(f,alvo){
+  const l=contatosDe(f),bt=canWrite?`<button class="sm" style="margin-left:auto" data-act="contato" ${alvo.cid?`data-id="${alvo.cid}"`:`data-cli="${alvo.cli}"`}>Registrar contato</button>`:"";
+  const linha=x=>{const res=x.resultado?`<span class="pill ${x.resultado==="prometeu"?"warn":x.resultado==="atendeu"?"ok":x.resultado==="recusou"?"bad":""}">${RES_CONT[x.resultado]}</span>${x.promessa?` para ${fdate(x.promessa)}`:""}${x.valorPrometido?` · ${money(x.valorPrometido)}`:""}`:"";
+    const k=alvo.cli&&x.contratoId?S.contratos.find(y=>y.id===x.contratoId):null;
+    return `<tr><td>${x.quando?quandoBR(x.quando):"—"}</td><td><div>${TIPO_CONT[x.tipo]||esc(x.tipo)}<div class="muted">${CANAL_CONT[x.canal]||""}${x.parcela!=null?" · parcela "+esc(String(x.parcela)):""}${k?" · contrato de "+money(k.valor):""}</div></div></td><td><div>${res}${x.obs?`<div style="white-space:pre-wrap">${esc(x.obs)}</div>`:res?"":'<span class="muted">—</span>'}</div></td><td>${esc(x.por||"—")}</td></tr>`};
+  return `<section class="panel"><header><h2>Histórico de contatos</h2><span class="muted">${l.length?qtd(l.length,"registro"):""}</span>${bt}</header>${l.length?`<div class="tbl"><table><thead><tr><th>Quando</th><th>O quê</th><th>Resultado</th><th>Quem</th></tr></thead><tbody>${l.slice(0,60).map(linha).join("")}</tbody></table></div>${l.length>60?`<div class="body muted">Mostrando os 60 mais recentes.</div>`:""}`:`<div class="body muted">Nenhum contato ainda. Mensagens enviadas pelo sistema entram aqui sozinhas; ligações e visitas, registre em Registrar contato.</div>`}</section>`;
+}
+function formContato(cid,cliId){
+  const c=cid?S.contratos.find(x=>x.id===cid):null,clienteId=c?c.clienteId:cliId,cl=cli(clienteId);if(!clienteId)return;
+  const abertos=c?[]:S.contratos.filter(k=>k.clienteId===clienteId&&["ativo","atrasado"].includes(statusC(k)));
+  openModal(`<h3>Registrar contato · ${esc(cl.nome)}</h3>${c?`<div class="muted">Contrato de ${money(c.valor)} · ${fdate(c.dataContrato)}</div>`:""}
+  <form id="fCont" class="form">${c?"":`<label class="f full">Contrato<select name="contrato"><option value="">Nenhum em especial</option>${abertos.map(k=>`<option value="${k.id}" ${abertos.length===1?"selected":""}>${money(k.valor)} · ${fdate(k.dataContrato)} · ${esc(statusC(k))}</option>`).join("")}</select></label>`}
+  <label class="f">Como foi<select name="canal"><option value="ligacao">Ligação</option><option value="whatsapp">WhatsApp</option><option value="visita">Visita</option><option value="outro">Outro</option></select></label>
+  <label class="f">Resultado<select name="resultado" id="cRes">${Object.entries(RES_CONT).map(([k,v])=>`<option value="${k}">${v}</option>`).join("")}</select></label>
+  <label class="f" id="lProm" hidden>Promete pagar em<input name="promessa" type="date" min="${today()}"></label>
+  <label class="f" id="lVal" hidden>Valor prometido (opcional)<input name="valor" type="number" step="0.01" min="0" inputmode="decimal"></label>
+  <p class="muted full" id="pProm" hidden style="margin:-4px 0 0;font-size:12.5px">Até essa data, os lembretes automáticos deste contrato ficam parados. Se passar a data sem pagamento, o contrato aparece com Promessa não cumprida.</p>
+  <label class="f full">Observação<textarea name="obs" maxlength="1000" placeholder="Ex.: disse que recebe dia 10"></textarea></label>
+  <div class="row end full"><button type="button" data-act="close">Cancelar</button><button class="pri" type="submit">Registrar</button></div></form>`);
+  const sel=$("#cRes"),mostra=()=>{const p=sel.value==="prometeu";["#lProm","#lVal","#pProm"].forEach(s=>$(s).hidden=!p);$("#lProm input").required=p};sel.onchange=mostra;mostra();
+  $("#fCont").onsubmit=async e=>{e.preventDefault();const d=formData(e.target),contratoId=c?c.id:d.contrato||"",obs=(d.obs||"").trim();
+    if(d.resultado==="prometeu"){
+      if(!contratoId){toast("Escolha o contrato da promessa.");return}
+      if(!d.promessa||d.promessa<today()){toast("A data da promessa não pode ser antes de hoje.");return}}
+    const o={id:uid("ct"),clienteId,quando:new Date().toISOString(),tipo:"contato",canal:d.canal,resultado:d.resultado,por:eu().nome||""};
+    if(contratoId)o.contratoId=contratoId;if(obs)o.obs=obs;
+    if(d.resultado==="prometeu"){o.promessa=d.promessa;if(+d.valor>0)o.valorPrometido=r2(+d.valor)}
+    try{await put("contatos",o);closeTop();toast(d.resultado==="prometeu"?"Promessa registrada para "+fdate(d.promessa):"Contato registrado");
+      if($(".drawer"))setTimeout(()=>c?verContrato(c.id):verCliente(clienteId),300)}catch(_){}};
 }
 // valores dos códigos da mensagem de cobrança
 const valsCobranca=(c,p,k)=>({nome:(cli(c.clienteId).nome||"").split(" ")[0],parcela:isSaldo(c)?"única":`${p.n}/${c.parcelas.length}`,valor:money(k.valor),vencimento:fdate(k.venc),atraso:k.atraso+" dias",
   pixempresa:pixRota(rotaDoc(c)),multa:multaTxt(c,rotaDoc(c),p),juros:jurosTxt(c,rotaDoc(c),p)});
-const textoLembrete=x=>preenche(modeloRota(rotaDoc(x.c),"cobranca"),valsCobranca(x.c,x.p,{valor:x.e.devido,venc:x.p.venc,atraso:x.e.atraso}));
+const textoLembrete=x=>preenche(modeloRota(rotaDoc(x.c),x.falta>=0?"lembrete":"cobranca"),valsCobranca(x.c,x.p,{valor:x.e.devido,venc:x.p.venc,atraso:x.e.atraso}));
 const quandoVence=f=>f>1?`em ${f} dias`:f===1?"amanhã":f===0?"hoje":`${-f} dia${f<-1?"s":""} de atraso`;
 function viewLembretes(R="todas"){
   const l=lembretesHoje().filter(x=>daRota(x.c,R)),feitos=l.filter(x=>x.situacao==="avisado").length;
   const acao=x=>{const link=`https://wa.me/${x.tel}?text=${encodeURIComponent(textoLembrete(x))}`;
     if(x.situacao==="avisado")return `<span class="pill ok">Avisado</span> <span class="muted">${esc(x.aviso.por||"")} ${new Date(x.aviso.quando).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})}</span> <a class="btn sm" href="${link}" target="_blank" rel="noopener">Abrir de novo</a>`;
     if(x.situacao==="recusa")return '<span class="pill">Não quer receber</span>';
+    if(x.situacao==="promessa")return `<span class="pill warn">Prometeu pagar ${fdate(promessaC(x.c).p.promessa)}</span>`;
     if(x.situacao==="semtel")return '<span class="pill warn">Sem celular</span>';
     return podeZap(x.c)?`<button class="sm pri" data-act="avisarZap" data-id="${x.id}">Enviar pela rota</button><a class="btn sm" data-act="avisar" data-id="${x.id}" href="${link}" target="_blank" rel="noopener">Abrir conversa</a>`:`<a class="btn sm pri" data-act="avisar" data-id="${x.id}" href="${link}" target="_blank" rel="noopener">Abrir conversa</a>`};
-  return `<p class="muted" style="margin-top:0">O botão abre a conversa no seu WhatsApp (celular ou WhatsApp Web) com a mensagem pronta: é só conferir e enviar. O texto é a mensagem de cobrança da rota (Configurações). <b>${feitos} de ${l.length}</b> já avisados hoje.</p>
+  return `<p class="muted" style="margin-top:0">O botão abre a conversa no seu WhatsApp (celular ou WhatsApp Web) com a mensagem pronta: é só conferir e enviar. O texto é o lembrete da rota (antes e no dia do vencimento) ou a cobrança (depois), em Configurações. Quem prometeu pagar fica de fora até a data. <b>${feitos} de ${l.length}</b> já avisados hoje.</p>
   <section class="panel">${l.length?`<div class="tbl"><table><thead><tr><th>Cliente</th><th>Vencimento</th><th>Telefone</th><th class="num">Valor</th><th></th></tr></thead><tbody>${l.map(x=>`<tr><td><b>${esc(x.cl.nome)}</b>${ex(x.c)}</td><td>${fdate(x.p.venc)} <span class="muted">${quandoVence(x.falta)}</span></td><td>${esc(x.cl.telefone||"—")}</td><td class="num">${money(x.e.devido)}</td><td><div class="row">${acao(x)}</div></td></tr>`).join("")}</tbody></table></div>`:`<div class="empty"><b>Ninguém para avisar hoje</b>Aparecem aqui os vencimentos de ${diasLemb().map(quandoVence).join(" e ")}.</div>`}</section>`;
 }
 VIEWS.cobrancas=()=>{
@@ -809,7 +863,7 @@ VIEWS.cobrancas=()=>{
   const l=ab.filter(f[ui.cobTab]).sort((a,b)=>a.p.venc.localeCompare(b.p.venc));
   const tot=l.reduce((a,x)=>a+x.e.devido,0);
   return `<div class="toolbar"><div class="tabs">${abas}</div><span class="muted" style="margin-left:auto">${l.length} parcelas · <b>${money(tot)}</b></span></div>
-  <section class="panel">${l.length?`<div class="tbl"><table><thead><tr><th>Vencimento</th><th>Cliente</th><th>Telefone</th><th class="num">Parcela</th><th class="num">Valor a cobrar</th><th></th></tr></thead><tbody>${l.map(x=>{const cl=cli(x.c.clienteId);return `<tr><td>${fdate(x.p.venc)}${x.e.atraso?` <span class="pill bad">${x.e.atraso}d</span>`:""}</td><td><b>${esc(cl.nome)}</b>${ex(x.c)}</td><td>${esc(cl.telefone||"—")}</td><td class="num">${parcLbl(x)}</td><td class="num">${money(x.e.devido)}</td><td><div class="row"><button class="sm" data-act="cobrar" data-id="${x.c.id}" data-n="${x.p.n}">Mensagem</button><button class="sm" data-act="${isSaldo(x.c)?"renegociar":"remarcar"}" data-id="${x.c.id}" data-n="${x.p.n}">Remarcar</button><button class="sm pri" data-act="pagar" data-id="${x.c.id}" data-n="${x.p.n}">Receber</button></div></td></tr>`}).join("")}</tbody></table></div>`:`<div class="empty"><b>Nada para cobrar neste filtro</b>Troque a aba para ver outros vencimentos.</div>`}</section>`;
+  <section class="panel">${l.length?`<div class="tbl"><table><thead><tr><th>Vencimento</th><th>Cliente</th><th>Telefone</th><th class="num">Parcela</th><th class="num">Valor a cobrar</th><th></th></tr></thead><tbody>${l.map(x=>{const cl=cli(x.c.clienteId);return `<tr><td>${fdate(x.p.venc)}${x.e.atraso?` <span class="pill bad">${x.e.atraso}d</span>`:""}</td><td><b>${esc(cl.nome)}</b>${ex(x.c)}${pillProm(x.c)}</td><td>${esc(cl.telefone||"—")}</td><td class="num">${parcLbl(x)}</td><td class="num">${money(x.e.devido)}</td><td><div class="row"><button class="sm" data-act="cobrar" data-id="${x.c.id}" data-n="${x.p.n}">Mensagem</button><button class="sm" data-act="contato" data-id="${x.c.id}">Contato</button><button class="sm" data-act="${isSaldo(x.c)?"renegociar":"remarcar"}" data-id="${x.c.id}" data-n="${x.p.n}">Remarcar</button><button class="sm pri" data-act="pagar" data-id="${x.c.id}" data-n="${x.p.n}">Receber</button></div></td></tr>`}).join("")}</tbody></table></div>`:`<div class="empty"><b>Nada para cobrar neste filtro</b>Troque a aba para ver outros vencimentos.</div>`}</section>`;
 };
 const somaTipo=(l,t)=>r2(l.filter(x=>x.tipo===t).reduce((a,x)=>a+(+x.valor||0),0));
 const soma=(l,f)=>r2(l.reduce((a,x)=>a+(+f(x)||0),0));
@@ -1026,14 +1080,15 @@ VIEWS.relatorios=()=>{
 let zapPedido=0;function pedeZapEstado(){if(!S.whats?.ativo||!souAdmin()||Date.now()-zapPedido<60000)return "";zapPedido=Date.now();fetch("/api/whats/estado").then(r=>r.ok?r.json():{}).then(j=>{S.zapEstado=j.numeros||[];if(view==="ajustes")render()}).catch(()=>{});return ""}
 // um bloco por rota: chave Pix, multa, juros e os dois textos. Nos textos, quem não mudou nada continua seguindo o geral.
 const blocosRota=()=>!rotas().length?"":`<h3 class="full" style="margin:8px 0 0">Mensagens e Pix por rota</h3><p class="muted full" style="margin:-6px 0 0">Abra a rota para ver e mudar. O que ficar igual ao geral continua acompanhando o geral; para voltar um texto ao geral, apague tudo e salve.</p>
-  ${rotas().map(r=>{const e=(cfg("encargosRotas")||{})[r]||{},px=(cfg("pixRotas")||{})[r]||"",prop=["resumo","cobranca"].some(t=>textoProprio(r,t)),
+  ${rotas().map(r=>{const e=(cfg("encargosRotas")||{})[r]||{},px=(cfg("pixRotas")||{})[r]||"",prop=["resumo","lembrete","cobranca"].some(t=>textoProprio(r,t)),
     num=(k,rot,passo)=>`<label class="f">${rot}<input type="number" step="${passo}" min="0" data-enc="${esc(r)}" data-k="${k}" value="${e[k]??""}" placeholder="geral: ${esc(String(cfg(k)).replace(".",","))}"></label>`;
     return `<details class="full bloco-rota"><summary><b>${esc(r)}</b> <span class="muted">${px?"Pix próprio":"Pix da empresa"} · ${prop?"texto próprio":"texto geral"}</span></summary><div class="form">
     <label class="f full">Chave Pix para o cliente pagar<input data-pix="${esc(r)}" maxlength="140" autocomplete="off" value="${esc(px)}" placeholder="vazio: usa a chave padrão"></label>
     ${num("multaFixa","Multa por atraso (R$)","0.01")}${num("multa","Multa por atraso (% da parcela)","0.01")}${num("mora","Juros por dia de atraso (%)","0.001")}
     <p class="muted full" style="margin:-4px 0 0;font-size:12.5px">Valem para os contratos novos desta rota e para as mensagens. Contratos que já existem ficam com a multa e os juros que têm.</p>
     <label class="f full">Resumo do contrato<textarea data-txt="${esc(r)}" data-k="resumo" style="min-height:260px">${esc(modeloRota(r,"resumo"))}</textarea></label>
-    <label class="f full">Mensagem de cobrança e lembretes<textarea data-txt="${esc(r)}" data-k="cobranca">${esc(modeloRota(r,"cobranca"))}</textarea></label>
+    <label class="f full">Lembrete (antes e no dia do vencimento)<textarea data-txt="${esc(r)}" data-k="lembrete">${esc(modeloRota(r,"lembrete"))}</textarea></label>
+    <label class="f full">Cobrança (depois do vencimento)<textarea data-txt="${esc(r)}" data-k="cobranca">${esc(modeloRota(r,"cobranca"))}</textarea></label>
     <p class="muted full" style="margin:-4px 0 0;font-size:12.5px">No lugar da chave, deixe {pixempresa}: assim o sistema avisa quando alguém trocar o Pix numa mensagem.</p></div></details>`}).join("")}`;
 // só guarda o texto da rota que foi mudado (ou que já era próprio) e que não é igual ao geral
 function lerTextosRotas(f,geral){const o={};f.querySelectorAll("[data-txt]").forEach(t=>{const r=t.dataset.txt,k=t.dataset.k,v=t.value.trim();
@@ -1053,7 +1108,8 @@ VIEWS.ajustes=()=>`${pedeZapEstado()}<section class="panel"><header><h2>Configur
   <label class="f">Dias de atraso para entrar em Inadimplentes<input name="corteDias" id="cfgCorte" type="number" step="1" min="1" value="${corte()}"><span class="muted" style="font-weight:400">Contratos marcados à mão entram antes disso.</span></label>
   <label class="f">Dias sem pagar para avisar a baixa<input name="diasBaixa" type="number" step="1" min="1" value="${diasBaixa()}"><span class="muted" style="font-weight:400">O administrador vê o aviso e decide. Nada é baixado sozinho.</span></label>
   <label class="f">Limite de desconto (% dos juros)<input name="descontoLimite" type="number" step="0.1" min="0" max="100" value="${limDesc()}"><span class="muted" style="font-weight:400">Todo desconto pede o motivo. Acima do limite, o desconto fica marcado em Relatórios → Descontos.</span></label>
-  <label class="f full">Mensagem de cobrança<textarea name="msg" id="cfgMsg">${esc(modeloGeral("cobranca"))}</textarea><span class="muted" style="font-weight:400">Vale para as rotas sem texto próprio. Use {nome}, {parcela}, {valor}, {vencimento}, {atraso}, {pixempresa}, {multa} e {juros}.</span></label>
+  <label class="f full">Lembrete (antes e no dia do vencimento)<textarea name="msgLembrete" placeholder="Vazio: usa a mensagem de cobrança">${esc(String(cfg("msgLembrete")||""))}</textarea><span class="muted" style="font-weight:400">Vale para as rotas sem lembrete próprio. Vazio: o lembrete sai com a mensagem de cobrança. Mesmos códigos da cobrança.</span></label>
+  <label class="f full">Mensagem de cobrança (depois do vencimento)<textarea name="msg" id="cfgMsg">${esc(modeloGeral("cobranca"))}</textarea><span class="muted" style="font-weight:400">Vale para as rotas sem texto próprio. Use {nome}, {parcela}, {valor}, {vencimento}, {atraso}, {pixempresa}, {multa} e {juros}.</span></label>
   <label class="f full">Mensagem do resumo do contrato<textarea name="msgResumo" style="min-height:260px">${esc(modeloGeral("resumo"))}</textarea><span class="muted" style="font-weight:400">Vale para as rotas sem texto próprio. Use {nome}, {valor}, {pix} (chave do cliente), {opcao} (Parcelado ou Pagamento único), {parcelas}, {total}, {pixempresa} (chave para o cliente pagar), {multa} e {juros} (por dia de atraso). Vazio volta ao texto padrão.</span></label>
   ${blocosRota()}
   <label class="f full">Texto de privacidade do formulário público<textarea name="avisoPrivacidade" id="cfgAviso" placeholder="Deixe vazio para usar o texto padrão">${esc(cfg("avisoPrivacidade")||"")}</textarea></label>
@@ -1077,7 +1133,7 @@ function verCliente(id){
   ${daMinhaRota(c)?"":`<div class="banner" style="margin:0">Cliente da ${esc(c.rota||"sem rota")}: você pode só consultar a ficha. Contratos e pagamentos ficam com a rota dele.</div>`}
   ${!daMinhaRota(c)?"":`<div class="row"><button data-act="editCliente" data-id="${id}">Editar dados</button>${c.status!=="pre"?`<button class="pri" data-act="novoContrato" data-cli="${id}">Novo contrato</button>`:`<button class="pri" data-act="aprovar" data-id="${id}">Aprovar cadastro</button>`}<button data-act="bloquear" data-id="${id}">${c.status==="bloqueado"?"Desbloquear":"Bloquear"}</button><button class="danger" data-act="delCliente" data-id="${id}">Excluir</button></div>
   <section class="panel"><header><h2>Contratos</h2></header>${conRows(cs)}</section>
-  ${histCliente(cs)}`}`);
+  ${histCliente(cs)}${histContatos(x=>x.clienteId===id,{cli:id})}`}`);
 }
 // histórico de pagamentos do cliente, com o total de capital e de juros (por contrato e no geral)
 function histCliente(cs){
@@ -1094,7 +1150,7 @@ const dlOrigem=c=>[...(c.lancadoPor?[["Lançado por",esc(c.lancadoPor)]]:[]),...
 function verSimulacao(c){
   const cl=cli(c.clienteId),sd=isSaldo(c),tx=(+c.taxa).toLocaleString("pt-BR",{maximumFractionDigits:4}),tot=totalC(c),rota=rotaDoc(c);
   const aviso='<div class="banner" style="margin:0">Simulação: ainda não é um contrato e não entra em nenhuma conta. Aprove quando o cliente confirmar.</div>';
-  openDrawer(`<div class="hd"><div><h2>${esc(cl.nome)}${ex(c)}</h2><div class="row" style="margin-top:4px">${pillC(c)}</div></div><button data-act="close">Fechar</button></div>${aviso}
+  openDrawer(`<div class="hd"><div><h2>${esc(cl.nome)}${ex(c)}</h2><div class="row" style="margin-top:4px">${pillC(c)}${pillProm(c)}</div></div><button data-act="close">Fechar</button></div>${aviso}
   <div class="panel"><div class="body"><div class="acoes"><button class="pri" data-act="simAprovar" data-id="${c.id}">Aprovar contrato</button><button class="pri" data-act="resumo" data-id="${c.id}">Enviar resumo ao cliente</button><button data-act="simEditar" data-id="${c.id}">Editar simulação</button></div></div></div>
   <div class="panel"><div class="body dl">${[["Valor emprestado",money(c.valor)],["Modalidade",MOD[c.modalidade]+(sd?"":" · "+PER[c.periodicidade])],["Taxa",tx+(sd?"% ao mês":"% ao período")],["Total a pagar",money(tot)],["Lucro previsto",money(tot-c.valor)],["Data do contrato",fdate(c.dataContrato)],...(sd?[["Vencimento",fdate(c.vencimento)]]:[]),["Multa por atraso",esc(multaTxt(c,rota))],["Juros por dia de atraso",esc(jurosTxt(c,rota))],...(rota?[["Rota",esc(rota)]]:[]),...dlOrigem(c)].map(linhaDl).join("")}${c.obs?`<div style="grid-column:1/-1"><span>Observações</span>${esc(c.obs)}</div>`:""}</div></div>
   ${sd?"":`<section class="panel"><header><h2>Parcelas</h2></header><div class="tbl"><table><thead><tr><th>#</th><th>Vencimento</th><th class="num">Valor</th></tr></thead><tbody>${c.parcelas.map(p=>`<tr><td>${p.n}</td><td>${fdate(p.venc)}</td><td class="num">${money(p.valor)}</td></tr>`).join("")}</tbody></table></div></section>`}
@@ -1108,12 +1164,13 @@ function verContratoSaldo(c){
   const ren=c.renegociacoes||[],tx=(+c.taxa).toLocaleString("pt-BR",{maximumFractionDigits:4});
   const linhas=x.linhas.map((l,k)=>`<tr><td>${k+1}</td><td>${fdate(l.data)}<div class="muted">${l.tipo==="emprestimo"?"Empréstimo":"Pagamento"+(l.mov.forma?" · "+esc(l.mov.forma):"")}</div></td><td class="num">${l.dias}</td><td class="num">${l.tipo==="emprestimo"?"—":money(l.juros)}</td><td class="num" style="color:var(${l.tipo==="emprestimo"?"--fg":"--ok"})">${money(l.valor)}${l.mov?`<div class="muted" style="font-size:12px;line-height:1.3">juros ${money(l.pj)}<br>capital ${money(l.cap)}${l.perd?`<br>desconto ${money(l.perd)}`:""}</div>`:""}</td><td class="num">${money(Math.max(0,l.saldo))}</td><td>${l.mov&&k===x.linhas.length-1?`<button class="sm" data-act="estornarSaldo" data-id="${c.id}">Estornar</button>`:""}</td></tr>`).join("");
   const hoje=aberto?`<tr><td></td><td><i>Hoje, ${fdate(t)}</i><div class="muted">previsão, nada lançado</div></td><td class="num">${x.diasHoje}</td><td class="num">${money(x.jurosHoje)}</td><td class="num">—</td><td class="num"><b>${money(x.saldoHoje)}</b></td><td></td></tr>`:"";
-  openDrawer(`<div class="hd"><div><h2>${esc(cl.nome)}${ex(c)}</h2><div class="row" style="margin-top:4px">${pillC(c)}</div></div><button data-act="close">Fechar</button></div>
+  openDrawer(`<div class="hd"><div><h2>${esc(cl.nome)}${ex(c)}</h2><div class="row" style="margin-top:4px">${pillC(c)}${pillProm(c)}</div></div><button data-act="close">Fechar</button></div>
   ${aberto&&atraso?`<div class="banner" style="background:var(--bad-soft);color:var(--bad);margin:0">Vencido há ${atraso} dia${atraso>1?"s":""} (venceu em ${fdate(c.vencimento)})${ren.length?` · renegociado ${ren.length}×`:""}</div>`:""}${bannerPerda(c)||bannerInad(c)}${blocoAcoes(c)}
   <div class="kpis" style="grid-template-columns:repeat(2,minmax(0,1fr));margin:0">${kpi("Saldo devedor hoje",money(x.saldoHoje),x.quitado?"contrato quitado":"inclui "+money(x.jurosHoje)+" de juros",aberto&&atraso?"bad":"")}${kpi("Só os juros até hoje",money(x.jurosHoje),x.diasHoje+" dias desde "+fdate(x.ultima))}</div>
   <div class="panel"><div class="body dl">${[["Valor emprestado",money(c.valor)],["Modalidade",MOD.saldo],["Taxa",`${tx}% ao mês · ${(x.taxaDia*100).toLocaleString("pt-BR",{maximumFractionDigits:3})}% ao dia`],["Data do contrato",fdate(c.dataContrato)],["Vencimento",fdate(c.vencimento)+(ren.length?` (reneg. ${ren.length}×)`:"")],["Total pago",money(x.pago)],["Juros pagos",money(x.jurosPagos)],["Capital pago",money(x.capitalPago)],...(x.perdoado?[["Desconto nos juros",money(x.perdoado)]]:[]),["Dias desde a última transação",days(x.ultima,t)],...dlOrigem(c)].map(linhaDl).join("")}${c.obs?`<div style="grid-column:1/-1"><span>Observações</span>${esc(c.obs)}</div>`:""}</div></div>
   <section class="panel"><header><h2>Cronograma de transações</h2><span class="muted">juros = saldo × ${tx}% ÷ 30 × dias</span></header><div class="tbl"><table><thead><tr><th>#</th><th>Data</th><th class="num">Dias</th><th class="num">Juros do período</th><th class="num">Valor</th><th class="num">Saldo devedor</th><th></th></tr></thead><tbody>${linhas}${hoje}</tbody></table></div></section>
   ${ren.length?`<section class="panel"><header><h2>Renegociações de vencimento</h2></header><div class="tbl"><table><thead><tr><th>Em</th><th>De</th><th>Para</th><th>Motivo</th></tr></thead><tbody>${ren.map(r=>`<tr><td>${fdate(r.data)}</td><td>${fdate(r.de)}</td><td>${fdate(r.para)}</td><td>${esc(r.motivo||"—")}</td></tr>`).join("")}</tbody></table></div></section>`:""}
+  ${c.pendente?"":histContatos(x=>x.contratoId===c.id,{cid:c.id})}
   <div class="row">${aberto?`<button class="pri" data-act="pagar" data-id="${c.id}">Registrar pagamento</button><button data-act="renegociar" data-id="${c.id}">Renegociar vencimento</button><button data-act="cobrar" data-id="${c.id}">Mensagem</button>${btnsInad(c)}<button data-act="cancelarC" data-id="${c.id}">Cancelar contrato</button>`:""}<button class="danger" data-act="delContrato" data-id="${c.id}">Excluir contrato</button><button data-act="verCliente" data-id="${c.clienteId}">Ver cliente</button></div>`);
 }
 function verContrato(id){
@@ -1122,7 +1179,7 @@ function verContrato(id){
   if(isSaldo(c))return verContratoSaldo(c);
   const cl=cli(c.clienteId),ps=c.parcelas||[];
   const totalC=r2(ps.reduce((a,p)=>a+p.valor,0)),pago=r2(ps.reduce((a,p)=>a+pagoP(p),0)),rp=resumoPags(c);
-  openDrawer(`<div class="hd"><div><h2>${esc(cl.nome)}${ex(c)}</h2><div class="row" style="margin-top:4px">${pillC(c)}</div></div><button data-act="close">Fechar</button></div>
+  openDrawer(`<div class="hd"><div><h2>${esc(cl.nome)}${ex(c)}</h2><div class="row" style="margin-top:4px">${pillC(c)}${pillProm(c)}</div></div><button data-act="close">Fechar</button></div>
   ${bannerPerda(c)||bannerInad(c)}${blocoAcoes(c)}<div class="panel"><div class="body dl">${[["Valor emprestado",money(c.valor)],["Modalidade",`${MOD[c.modalidade]} · ${PER[c.periodicidade]}`],["Taxa",(+c.taxa).toLocaleString("pt-BR")+"% ao período"],["Total do contrato",money(totalC)],["Lucro previsto",money(totalC-c.valor)],["Já recebido",money(pago)],["Capital recebido",money(rp.capital)],["Juros recebidos",money(rp.juros)],["Capital em aberto",money(rp.capAberto)],["Saldo em aberto",money(saldoContrato(c))],...(descP(c)?[["Desconto nos juros",money(descP(c))]]:[]),["Data do contrato",fdate(c.dataContrato)],["Multa / mora",`${esc(c.multa)}% + ${esc(c.mora)}%/dia`],...dlOrigem(c)].map(linhaDl).join("")}${c.obs?`<div style="grid-column:1/-1"><span>Observações</span>${esc(c.obs)}</div>`:""}</div></div>
   <section class="panel"><header><h2>Parcelas</h2><span class="muted" style="font-size:12.5px">Em cinza, a previsão: capital pela tabela do contrato e juros no resto da parcela. Depois do pagamento, aparece o que foi lançado.</span></header><div class="tbl"><table><thead><tr><th>#</th><th>Vencimento</th><th class="num">Valor</th><th class="num">Capital</th><th class="num">Juros</th><th class="num">Pago</th><th>Situação</th><th></th></tr></thead><tbody>${ps.map(p=>{const e=encargos(p,c);const st=quitadaP(p)?((p.pagamentos||[]).some(g=>g.repasse)?`<span class="pill warn">Paga a menor</span><div class="muted" style="font-size:12px;margin-top:2px">${fdate((p.pagamentos.at(-1)||{}).data)}</div>`:`<span class="pill ok">Paga ${fdate((p.pagamentos.at(-1)||{}).data)}</span>`):e.atraso?`<span class="pill bad">${e.atraso} dias</span>`:e.pago>0?'<span class="pill warn">Parcial</span>':'<span class="pill">Aberta</span>';
     const nota=t=>`<div class="muted" style="font-family:var(--f-body);font-size:12px;line-height:1.35;white-space:normal;min-width:150px;max-width:200px;margin-left:auto;margin-top:2px">${t}</div>`;
@@ -1135,6 +1192,7 @@ function verContrato(id){
     const enc=!quitadaP(p)&&e.multa+e.mora>0?nota(`+ ${money(r2(e.multa+e.mora))} de ${!e.mora?"multa":!e.multa?"juros":"multa e juros"}${(p.multaFixa||p.moraDia||{}).por?` · lançada por ${esc((p.multaFixa||p.moraDia).por)} em ${diaDe((p.multaFixa||p.moraDia).em)}`:""}`):"";
     const rem=(p.remarcacoes||[]).length?`<div class="muted" style="font-size:12px;line-height:1.35;max-width:170px;white-space:normal">remarcada (era ${fdate(p.remarcacoes[0].de)})${p.remarcacoes.at(-1).motivo?" · "+esc(p.remarcacoes.at(-1).motivo):""}</div>`:"";
     return `<tr><td>${p.n}</td><td>${fdate(p.venc)}${rem}</td><td class="num">${money(p.valor)}${acr}${enc}</td>${capJur}<td class="num">${money(e.pago)}${rep}</td><td>${st}</td><td><div class="row">${!quitadaP(p)&&!c.cancelado?`<button class="sm pri" data-act="pagar" data-id="${c.id}" data-n="${p.n}">Receber</button><button class="sm" data-act="cobrar" data-id="${c.id}" data-n="${p.n}">Cobrar</button>${c.pendente?"":`<button class="sm" data-act="remarcar" data-id="${c.id}" data-n="${p.n}">Remarcar</button>`}`:""}${(p.multaFixa||p.moraDia)&&!quitadaP(p)&&!(p.pagamentos||[]).length&&souAdmin()?`<button class="sm" data-act="tirarMulta" data-id="${c.id}" data-n="${p.n}">Tirar ${nomeEnc(p)}</button>`:""}${(p.pagamentos||[]).length?`<button class="sm" data-act="estornar" data-id="${c.id}" data-n="${p.n}">Estornar</button>`:""}</div></td></tr>`}).join("")}</tbody></table></div></section>
+  ${c.pendente?"":histContatos(x=>x.contratoId===id,{cid:id})}
   <div class="row">${!c.cancelado&&statusC(c)!=="quitado"?`${btnsInad(c)}<button data-act="cancelarC" data-id="${id}">Cancelar contrato</button>`:""}<button class="danger" data-act="delContrato" data-id="${id}">Excluir contrato</button><button data-act="verCliente" data-id="${c.clienteId}">Ver cliente</button></div>`);
 }
 
@@ -1405,7 +1463,7 @@ async function enviarResumo(cid){
   <div class="row end"><button data-act="close">Fechar</button><button id="cpRes">Copiar texto</button>${full&&!ev?`<a class="btn ${podeZap(c)?"":"pri"}" id="waRes" target="_blank" rel="noopener">${podeZap(c)?"Abrir no meu WhatsApp":"Abrir no WhatsApp"}</a>`:""}${ev?ev.botoes:btnZap(c)}</div>`);
   if(ev)ev.liga();ligaZap(cid,()=>lk?ed.atual().replace(lk.linha,""):ed.atual(),!!lk,null,"resumo");
   const w=$("#waRes");if(w)w.href=link();ed.liga(()=>{if(w)w.href=link()});
-  for(const b of ["#waRes","#waComp","#shComp"])$(b)?.addEventListener("click",ed.saiu);
+  for(const b of ["#waRes","#waComp","#shComp"])$(b)?.addEventListener("click",()=>{ed.saiu();anotaEnvio(c,"resumo")});
   $("#cpRes").onclick=()=>{copiar(ed.atual(),"Resumo copiado");ed.saiu()};
 }
 // Parcela atrasada: abre os campos de multa (R$ e/ou %) e de juros por dia (só quando o contrato não tem mora própria, que já é
@@ -1772,12 +1830,12 @@ function mensagem(cid,n,extra=0,m=null){
   let k,p=null;
   if(isSaldo(c))k={valor:extrato(c).saldoHoje,venc:c.vencimento,atraso:Math.max(0,days(c.vencimento,today()))};
   else{p=c.parcelas.find(x=>x.n===n);if(!p)return;const e=encargos(p,c);k={valor:r2(e.devido+extra),venc:p.venc,atraso:e.atraso}}
-  const pm=m?{...p,multaFixa:{reais:m.reais,pct:m.pct},moraDia:{valor:m.tx}}:p;
-  const cl=cli(c.clienteId),ed=editorEnvio(c,"cobranca",{...valsCobranca(c,p,k),multa:multaTxt(c,rotaDoc(c),pm),juros:jurosTxt(c,rotaDoc(c),pm)}),full=foneCli(cl),link=()=>`https://wa.me/${full}?text=${encodeURIComponent(ed.atual())}`;
-  openModal(`<h3>Mensagem de cobrança</h3><div class="muted">${esc(cl.nome)} · ${esc(cl.telefone||"sem telefone")}</div>${ed.html}${zapInfo(c)}
+  const pm=m?{...p,multaFixa:{reais:m.reais,pct:m.pct},moraDia:{valor:m.tx}}:p,tipoM=k.atraso>0?"cobranca":"lembrete";
+  const cl=cli(c.clienteId),ed=editorEnvio(c,tipoM,{...valsCobranca(c,p,k),multa:multaTxt(c,rotaDoc(c),pm),juros:jurosTxt(c,rotaDoc(c),pm)}),full=foneCli(cl),link=()=>`https://wa.me/${full}?text=${encodeURIComponent(ed.atual())}`;
+  openModal(`<h3>${tipoM==="lembrete"?"Lembrete de vencimento":"Mensagem de cobrança"}</h3><div class="muted">${esc(cl.nome)} · ${esc(cl.telefone||"sem telefone")}</div>${ed.html}${zapInfo(c)}
   <div class="row end"><button data-act="close">Fechar</button><button id="cpMsg">Copiar texto</button>${full?`<a class="btn ${podeZap(c)?"":"pri"}" id="waMsg" target="_blank" rel="noopener">${podeZap(c)?"Abrir no meu WhatsApp":"Abrir no WhatsApp"}</a>`:""}${btnZap(c)}</div>`);
-  ligaZap(cid,ed.atual,false,null,"cobranca");
-  const w=$("#waMsg");if(w){w.href=link();w.addEventListener("click",ed.saiu)}ed.liga(()=>{if(w)w.href=link()});
+  ligaZap(cid,ed.atual,false,null,tipoM);
+  const w=$("#waMsg");if(w){w.href=link();w.addEventListener("click",ed.saiu);w.addEventListener("click",()=>anotaEnvio(c,tipoM))}ed.liga(()=>{if(w)w.href=link()});
   $("#cpMsg").onclick=()=>{copiar(ed.atual(),"Mensagem copiada");ed.saiu()};
 }
 function formLanc(){
@@ -1832,6 +1890,7 @@ document.addEventListener("click",async e=>{
     case"estornarSaldo":estornarSaldo(id);break;
     case"renegociar":formRenegociar(id);break;
     case"remarcar":formRemarcar(id,n);break;
+    case"contato":formContato(id,a.dataset.cli);break;
     case"anexarComp":anexarComp(id);break;
     case"enviarComp":enviarComp(id);break;
     case"resumo":enviarResumo(id);break;
@@ -1875,7 +1934,7 @@ document.addEventListener("input",e=>{
 document.addEventListener("submit",async e=>{
   if(e.target.id!=="fCfg")return;e.preventDefault();const d=formData(e.target);
   const zapRuim=[...e.target.querySelectorAll("[data-zap],[name=zapPadrao]")].find(i=>i.value.trim()&&!zapNum(i.value));if(zapRuim){toast("WhatsApp inválido: "+zapRuim.value+". Use DDD + número.");zapRuim.focus();return}zapPedido=0;
-  try{if(!canWrite)throw 0;await db.doc("config/geral").set({nome:d.nome,taxa:+d.taxa,saldoInicial:+d.saldoInicial||0,multa:+d.multa,multaFixa:Math.max(0,r2(+d.multaFixa||0)),mora:+d.mora,corteDias:Math.max(1,parseInt(d.corteDias)||1),diasBaixa:Math.max(1,parseInt(d.diasBaixa)||90),descontoLimite:d.descontoLimite===""||!Number.isFinite(+d.descontoLimite)?50:Math.min(100,Math.max(0,+d.descontoLimite)),msg:d.msg,pixEmpresa:(d.pixEmpresa||"").trim(),msgResumo:(d.msgResumo||"").trim(),empresaPublica:(d.empresaPublica||"").trim(),avisoPrivacidade:(d.avisoPrivacidade||"").trim(),rotas:(d.rotas||"").split(",").map(x=>x.trim()).filter(Boolean).join(", "),operadorRecebe:d.operadorRecebe==="on",metas:lerMetas(e.target),encargosRotas:lerEncargos(e.target),textosRotas:lerTextosRotas(e.target,{resumo:(d.msgResumo||"").trim()||MSG_RESUMO,cobranca:(d.msg||"").trim()||MSG_COBRANCA}),zapPadrao:(d.zapPadrao||"").trim(),pixRotas:Object.fromEntries([...e.target.querySelectorAll("[data-pix]")].map(i=>[i.dataset.pix,i.value.trim()]).filter(([,v])=>v)),zapRotas:Object.fromEntries([...e.target.querySelectorAll("[data-zap]")].map(i=>[i.dataset.zap,i.value.trim()]).filter(([,v])=>v))});toast("Configurações salvas")}catch(_){toast("Não foi possível salvar.")}
+  try{if(!canWrite)throw 0;await db.doc("config/geral").set({nome:d.nome,taxa:+d.taxa,saldoInicial:+d.saldoInicial||0,multa:+d.multa,multaFixa:Math.max(0,r2(+d.multaFixa||0)),mora:+d.mora,corteDias:Math.max(1,parseInt(d.corteDias)||1),diasBaixa:Math.max(1,parseInt(d.diasBaixa)||90),descontoLimite:d.descontoLimite===""||!Number.isFinite(+d.descontoLimite)?50:Math.min(100,Math.max(0,+d.descontoLimite)),msg:d.msg,pixEmpresa:(d.pixEmpresa||"").trim(),msgResumo:(d.msgResumo||"").trim(),msgLembrete:(d.msgLembrete||"").trim(),empresaPublica:(d.empresaPublica||"").trim(),avisoPrivacidade:(d.avisoPrivacidade||"").trim(),rotas:(d.rotas||"").split(",").map(x=>x.trim()).filter(Boolean).join(", "),operadorRecebe:d.operadorRecebe==="on",metas:lerMetas(e.target),encargosRotas:lerEncargos(e.target),textosRotas:lerTextosRotas(e.target,{resumo:(d.msgResumo||"").trim()||MSG_RESUMO,cobranca:(d.msg||"").trim()||MSG_COBRANCA,lembrete:(d.msgLembrete||"").trim()||null}),zapPadrao:(d.zapPadrao||"").trim(),pixRotas:Object.fromEntries([...e.target.querySelectorAll("[data-pix]")].map(i=>[i.dataset.pix,i.value.trim()]).filter(([,v])=>v)),zapRotas:Object.fromEntries([...e.target.querySelectorAll("[data-zap]")].map(i=>[i.dataset.zap,i.value.trim()]).filter(([,v])=>v))});toast("Configurações salvas")}catch(_){toast("Não foi possível salvar.")}
 });
 $("#menuBtn").onclick=e=>{e.stopPropagation();$("#side").classList.toggle("open")};
 document.addEventListener("click",e=>{const s=$("#side");if(s.classList.contains("open")&&!s.contains(e.target)&&!e.target.closest("#menuBtn"))s.classList.remove("open")},true); // tocar fora fecha o menu no celular

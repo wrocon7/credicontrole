@@ -88,6 +88,10 @@ try {
   const params = ok?.corpo.template.components[0].parameters.map(p => espaco(p.text));
   confere("variáveis: primeiro nome, valor para quitar no vencimento e data", JSON.stringify(params) === JSON.stringify(["Ana", "R$ 1.110,00", dataBR(amanha)]), JSON.stringify(params));
   confere("não mandou para cancelado, quitado, fora do dia, sem celular nem para quem recusou", pedidos.length === 2);
+  const contatos = () => chama("GET", "/api/dados", null, adm).then(x => (x.json?.docs || []).filter(d => d.colecao === "contatos").map(d => d.dados));
+  const ct1 = (await contatos()).filter(x => x.contratoId === "k1");
+  confere("o envio automático entra no histórico de contatos", ct1.length === 1 && ct1[0].tipo === "lembrete" && ct1[0].canal === "automatico" && ct1[0].clienteId === "c1", JSON.stringify(ct1));
+  confere("o que deu erro não entra no histórico", !(await contatos()).some(x => x.contratoId === "k2"));
 
   const r2 = (await chama("POST", "/api/tarefas/lembretes", null, { Authorization: `Bearer ${CRON}` })).json || {};
   confere("segunda rodada não repete o que já foi e tenta de novo o que deu erro", r2.enviados === 0 && r2.jaEnviados === 3 && r2.falhas === 1 && pedidos.length === 3, JSON.stringify(r2));
@@ -102,6 +106,21 @@ try {
   await grava("config", "lembretes", { ativo: false, dias: [1, 0] });
   const manual = (await chama("POST", "/api/lembretes/enviar", null, adm)).json || {};
   confere("'Enviar agora' funciona mesmo desligado", manual.desligado === undefined && manual.falhas === 1);
+
+  // promessa de pagamento: até a data, o lembrete automático do contrato fica parado
+  await grava("clientes", "c5", { ...ficha(), nome: "Ivo Prado", telefone: "(27) 99999-7777", status: "ativo" });
+  await grava("contratos", "k10", saldo("c5", amanha));
+  await grava("contatos", "p1", { clienteId: "c5", contratoId: "k10", quando: new Date().toISOString(), tipo: "contato", canal: "ligacao", resultado: "prometeu", promessa: k.addDays(hoje, 3) });
+  const prev = ((await chama("GET", "/api/lembretes", null, adm)).json?.previa || []).find(i => i.contratoId === "k10");
+  confere("com promessa em pé, o lembrete vai pular", prev?.status === "vai pular" && /prometeu pagar em/.test(prev?.erro), JSON.stringify(prev));
+  confere("o lembrete de antes do vencimento usa o texto de lembrete", prev?.tipo === "lembrete");
+  await grava("contatos", "p2", { clienteId: "c5", contratoId: "k10", quando: new Date(Date.now() + 1000).toISOString(), tipo: "contato", canal: "ligacao", resultado: "prometeu", promessa: k.addDays(hoje, -1) });
+  const prev2 = ((await chama("GET", "/api/lembretes", null, adm)).json?.previa || []).find(i => i.contratoId === "k10");
+  confere("promessa vencida não segura mais o lembrete", prev2?.status === "vai enviar", JSON.stringify(prev2));
+  const kc = calculadora({ msgLembrete: "Oi {nome}, vence logo", textosRotas: { R1: { cobranca: "Atrasou" }, R2: { lembrete: "Lembrete R2" } } }, hoje);
+  const kv = calculadora({ textosRotas: { R1: { cobranca: "Atrasou" } } }, hoje);
+  confere("régua: lembrete da rota, senão o geral de lembrete", kc.modeloRota("R2", "lembrete") === "Lembrete R2" && kc.modeloRota("R1", "lembrete") === "Oi {nome}, vence logo" && kc.modeloRota("R1", "cobranca") === "Atrasou");
+  confere("régua: sem texto de lembrete, usa a cobrança da rota", kv.modeloRota("R1", "lembrete") === "Atrasou" && /parcela/.test(kv.modeloRota("R3", "lembrete")));
 
   const pre = { nome: "Eva Rocha Teste", cpf: "529.982.247-25", rg: "7654321 SPTC/ES", telefone: "(27) 99999-5555", aceite: true,
     cep: "29160161", logradouro: "Rua A", numero: "1", bairro: "Centro", cidade: "Serra", uf: "ES",

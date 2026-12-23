@@ -50,7 +50,7 @@ export function proibido(u, op, col, antes, novo, opc = {}) {
   const perda = "Só o administrador dá baixa como perda ou tira um contrato do arquivo morto.";
   if (col === "contratos" && !antes && novo.perda) return perda;
   if (!antes) return null;
-  if (col === "transacoes" || col === "avisos") return "Só o administrador altera um lançamento já gravado.";
+  if (col === "transacoes" || col === "avisos" || col === "contatos") return "Só o administrador altera um lançamento já gravado.";
   if (col === "contratos") {
     if (!!novo.pendente !== !!antes.pendente) return "Só o administrador confirma o Pix de um contrato.";
     if (!opc.operadorRecebe && pagamentos(novo) > pagamentos(antes)) return baixa;
@@ -111,11 +111,24 @@ function parcelaNovaOk(ap, np) {
 // Confere o formato do que vai ser gravado: número onde a tela faz conta, data onde a tela compara datas. Um valor
 // torto aqui quebraria o painel inteiro (ou entraria como texto na página). Devolve o problema, ou null.
 const numero = v => typeof v === "number" && Number.isFinite(v);
+// contato: as mensagens que o sistema registra sozinho (lembrete, cobrança, resumo, comprovante) e o registrado à mão (contato)
+export const TIPOS_CONTATO = ["lembrete", "cobranca", "resumo", "comprovante", "contato"];
+export const RESULTADOS_CONTATO = ["atendeu", "nao_atendeu", "prometeu", "recusou"];
 const dataISO = v => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
 const pagamentoOk = g => g && typeof g === "object" && dataISO(g.data) && numero(g.valor) && g.valor > 0;
 export function invalido(col, id, d) {
   if (col === "clientes" && (typeof d.nome !== "string" || !d.nome.trim())) return "Cliente sem nome.";
   if (col === "transacoes" && (!["entrada", "saida"].includes(d.tipo) || !numero(d.valor) || d.valor <= 0 || !dataISO(d.data))) return "Lançamento inválido: confira tipo, valor e data.";
+  if (col === "contatos") {
+    if (typeof d.clienteId !== "string" || !d.clienteId) return "Contato sem cliente.";
+    if (typeof d.quando !== "string" || Number.isNaN(Date.parse(d.quando))) return "Contato sem data.";
+    if (!TIPOS_CONTATO.includes(d.tipo)) return "Tipo de contato inválido.";
+    if (d.resultado != null && !RESULTADOS_CONTATO.includes(d.resultado)) return "Resultado do contato inválido.";
+    if (d.tipo === "contato" && !d.resultado) return "Escolha o resultado do contato.";
+    if (d.resultado === "prometeu" && !dataISO(d.promessa)) return "Informe a data da promessa de pagamento.";
+    if (d.valorPrometido != null && (!numero(d.valorPrometido) || d.valorPrometido < 0)) return "Valor prometido inválido.";
+    if (d.obs != null && (typeof d.obs !== "string" || d.obs.length > 1000)) return "Observação longa demais (até 1000 letras).";
+  }
   if (col === "transacoes" && d.multa != null && (!numero(d.multa) || d.multa < 0 || d.multa > d.valor + 0.01)) return "Multa do lançamento inválida.";
   if (col === "config" && id === "lembretes" && (!Array.isArray(d.dias) || !d.dias.length || d.dias.length > 10 || d.dias.some(n => !Number.isInteger(n) || n < -60 || n > 30))) return "Dias de lembrete inválidos.";
   if (col === "config" && id === "geral") {

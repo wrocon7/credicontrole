@@ -104,6 +104,9 @@ try {
   const pixAud = async () => JSON.stringify((await chama("GET", "/api/auditoria", null, adm)).json).split("pix_diferente_na_mensagem").length - 1;
   await chama("POST", "/api/whats/enviar", { contratoId: "k1", tipo: "resumo", texto: "pague em pix-um" }, adm); const antesPix = await pixAud();
   await chama("POST", "/api/whats/enviar", { contratoId: "k1", tipo: "resumo", texto: "pague em outra-chave" }, adm);
+  const cts = ((await chama("GET", "/api/dados", null, adm)).json?.docs || []).filter(d => d.colecao === "contatos" && d.dados.canal === "rota").map(d => d.dados);
+  confere("lembrete automático pela rota entra no histórico", ((await chama("GET", "/api/dados", null, adm)).json?.docs || []).some(d => d.colecao === "contatos" && d.dados.canal === "automatico" && d.dados.contratoId === "k1"));
+  confere("resumo enviado pela rota entra no histórico; texto sem tipo não", cts.length === 2 && cts.every(x => x.tipo === "resumo" && x.canal === "rota" && x.contratoId === "k1" && x.de === "5527999990001"), JSON.stringify(cts));
   confere("envio pela rota com outra chave Pix fica na auditoria", antesPix === 0 && (await pixAud()) === 1, String(antesPix));
   confere("rota sem número e sem padrão: recusa com motivo", /Rota 2/.test((await chama("POST", "/api/whats/enviar", { contratoId: "k2", texto: "oi" }, adm)).json?.erro || ""));
   confere("erro do WhatsGW volta para a tela", (await chama("POST", "/api/whats/enviar", { contratoId: "k3", texto: "oi" }, adm)).status === 502);

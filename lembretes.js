@@ -10,6 +10,17 @@ const BRL = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" 
 const fdata = s => String(s).split("-").reverse().join("/");
 export const PADRAO = { ativo: false, dias: [1, 0] };
 
+// Uma linha no histórico de contatos do cliente (coleção contatos).
+export async function registraContato(dados) {
+  const id = "ct" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  await db.gravar("contatos", id, { quando: new Date().toISOString(), ...dados });
+}
+// Promessa de pagamento em pé: a última promessa registrada no contrato, se a data ainda não passou.
+export function promessaAtiva(contatos, contratoId, hoje) {
+  const p = contatos.filter(x => x.contratoId === contratoId && x.resultado === "prometeu" && x.promessa).sort((a, b) => String(b.quando).localeCompare(String(a.quando)))[0];
+  return p && p.promessa >= hoje ? p : null;
+}
+
 const meta = () => !!(process.env.WHATSAPP_PHONE_NUMBER_ID && process.env.WHATSAPP_TOKEN && process.env.WHATSAPP_TEMPLATE);
 export const whatsapp = () => ({
   provedor: gw.ativo() ? "whatsgw" : meta() ? "meta" : null,
@@ -31,6 +42,7 @@ export async function pendentes(hoje = hojeBR()) {
   const docs = await db.todosDocs();
   const geral = docs.find(d => d.colecao === "config" && d.id === "geral")?.dados || {};
   const k = calculadora(geral, hoje), clientes = new Map(docs.filter(d => d.colecao === "clientes").map(d => [d.id, d.dados]));
+  const contatos = docs.filter(d => d.colecao === "contatos").map(d => d.dados);
   const itens = [];
   for (const { id, dados: c } of docs.filter(d => d.colecao === "contratos")) {
     if (c.cancelado || c.pendente || c.perda) continue; // pendente = sem o Pix confirmado; perda = cliente sumido, baixado pelo administrador
@@ -44,16 +56,17 @@ export async function pendentes(hoje = hojeBR()) {
       for (const p of c.parcelas || []) if (!k.quitadaP(p)) vencendo.push({ parcela: p.n, venc: p.venc, valor: k.encargos(p, c, hoje).devido });
     }
     const cli = clientes.get(c.clienteId) || {}, rota = c.rota || cli.rota || "", de = gw.ativo() ? gw.numeroDaRota(geral, rota) : null;
-    const total = c.modalidade === "saldo" ? 0 : (c.parcelas || []).length;
+    const total = c.modalidade === "saldo" ? 0 : (c.parcelas || []).length, prom = promessaAtiva(contatos, id, hoje);
     for (const it of vencendo) {
       const falta = k.days(hoje, it.venc);
       if (!conf.dias.includes(falta)) continue;
       const telefone = telefoneWhats(cli.telefone);
       const v = { nome: (cli.nome || "").split(" ")[0], parcela: total ? `${it.parcela}/${total}` : "única", valor: BRL.format(it.valor), vencimento: fdata(it.venc), atraso: Math.max(0, -falta) + " dias" };
       const pr = (c.parcelas || []).find(p => p.n === it.parcela);
-      const texto = k.preenche(k.modeloRota(rota, "cobranca"), { ...v, pixempresa: k.pixRota(rota), multa: k.multaTxt(c, rota, pr), juros: k.jurosTxt(c, rota, pr) });
-      itens.push({ chave: `${id}|${it.parcela}|${it.venc}|${falta}`, contratoId: id, clienteId: c.clienteId, nome: cli.nome || "", telefone, falta, ...it, rota, de, texto,
-        motivo: cli.semLembrete ? "cliente não quer" : !telefone ? "sem celular válido" : gw.ativo() && !de ? `a rota ${rota || "(sem rota)"} não tem WhatsApp` : null });
+      const tipo = falta >= 0 ? "lembrete" : "cobranca"; // régua: antes ou no dia do vencimento, o lembrete; depois, a cobrança
+      const texto = k.preenche(k.modeloRota(rota, tipo), { ...v, pixempresa: k.pixRota(rota), multa: k.multaTxt(c, rota, pr), juros: k.jurosTxt(c, rota, pr) });
+      itens.push({ chave: `${id}|${it.parcela}|${it.venc}|${falta}`, contratoId: id, clienteId: c.clienteId, nome: cli.nome || "", telefone, falta, ...it, rota, de, texto, tipo,
+        motivo: prom ? `prometeu pagar em ${fdata(prom.promessa)}` : cli.semLembrete ? "cliente não quer" : !telefone ? "sem celular válido" : gw.ativo() && !de ? `a rota ${rota || "(sem rota)"} não tem WhatsApp` : null });
     }
   }
   return { conf, itens };
@@ -97,6 +110,7 @@ export async function executar({ hoje = hojeBR(), forcar = false } = {}) {
         await db.lembretes.concluir(it.chave, { status: "enviado", de: it.de });
       } else await db.lembretes.concluir(it.chave, { status: "enviado", wamid: await envia(it) });
       total.enviados++;
+      await registraContato({ clienteId: it.clienteId, contratoId: it.contratoId, tipo: it.tipo, canal: "automatico", de: it.de || null, por: "Envio automático", parcela: it.parcela, venc: it.venc }).catch(e => console.error("contato:", e));
     } catch (e) {
       await db.lembretes.concluir(it.chave, { status: "erro", erro: String(e.message).slice(0, 300), de: it.de });
       total.falhas++;

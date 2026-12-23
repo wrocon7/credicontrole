@@ -4,7 +4,8 @@
 import pg from "pg";
 
 // avisos = lembretes de vencimento mandados à mão pela tela (quem avisou e quando)
-export const COLECOES = new Set(["clientes", "contratos", "transacoes", "config", "avisos"]);
+// contatos = histórico de cobrança do cliente: mensagens enviadas (automáticas) e contatos registrados à mão
+export const COLECOES = new Set(["clientes", "contratos", "transacoes", "config", "avisos", "contatos"]);
 
 // Com DATABASE_URL usa o PostgreSQL de verdade. Sem ela, um Postgres embutido (PGlite) que grava na pasta
 // PGLITE_DIR (padrão ./dados; ":memory:" para não gravar) — bom para testar ou para um servidor pequeno com disco.

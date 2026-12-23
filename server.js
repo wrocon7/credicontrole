@@ -287,7 +287,7 @@ async function aplica(q, u, { op, col, id, dados, base }, opc = {}) {
   if (!limite && novo && col === "contratos") controlaSimulacao(u, antes, novo);
   const motivo = limite || proibido(u, op, col, antes, novo, opc);
   if (motivo) throw recusa(403, motivo);
-  if (novo && (col === "contratos" || col === "transacoes")) {
+  if (novo && (col === "contratos" || col === "transacoes" || col === "contatos")) {
     if (!antes) Object.assign(novo, { criadoPor: u.id, criadoPorNome: u.nome });
     else if (antes.criadoPor !== undefined) Object.assign(novo, { criadoPor: antes.criadoPor, criadoPorNome: antes.criadoPorNome });
     else { delete novo.criadoPor; delete novo.criadoPorNome; }
@@ -410,7 +410,7 @@ function mandaComprovante(req, res, f) {
 // O texto pode ser mudado antes de mandar. Se o modelo da rota leva a chave Pix dela e o texto que saiu não leva, fica na
 // auditoria; quando foi um operador, o contrato também ganha um aviso que o administrador vê no painel.
 async function conferePix(req, id, c, tipo, texto) {
-  if (!["resumo", "cobranca"].includes(tipo) || !texto) return false;
+  if (!["resumo", "cobranca", "lembrete"].includes(tipo) || !texto) return false;
   const g = (await db.ler("config", "geral")) || {}, cl = (await db.ler("clientes", c.clienteId)) || {}, rota = c.rota ?? cl.rota ?? "";
   const k = calculadora(g), certo = k.pixRota(rota), modelo = k.modeloRota(rota, tipo);
   if (!certo || texto.includes(certo) || !(modelo.includes("{pixempresa}") || modelo.includes(certo))) return false;
@@ -576,6 +576,9 @@ app.post("/api/whats/enviar", exige(), assincrono(async (req, res) => {
     return res.status(502).json({ erro: "O WhatsGW recusou: " + String(e.message).slice(0, 200) });
   }
   audita(req, { acao: "whatsapp_enviado", colecao: "contratos", id: String(contratoId), depois: { de, para, comprovante: !!f, texto: t.slice(0, 300) } });
+  // histórico de contatos do cliente (o mesmo que a tela mostra na ficha)
+  const tipoC = ["lembrete", "cobranca", "resumo"].includes(tipo) ? tipo : f && !t ? "comprovante" : null;
+  if (tipoC) await lembretes.registraContato({ clienteId: c.clienteId, contratoId: String(contratoId), tipo: tipoC, canal: "rota", de, por: req.u.nome || "", criadoPor: req.u.id, criadoPorNome: req.u.nome || "" }).catch(e => console.error("contato:", e));
   await conferePix(req, String(contratoId), c, tipo, t).catch(e => console.error("conferePix:", e));
   res.json({ ok: true, de });
 }));

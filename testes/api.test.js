@@ -149,6 +149,12 @@ try {
   await chama("PUT", "/api/doc/config/geral", { nome: "Teste", rotas: "Rota 1, Rota 2", operadorRecebe: true }, adm);
   await chama("PUT", "/api/doc/clientes/cx", { ...ficha(), nome: "CLIENTE DA ROTA 1", cpf: "111.444.777-35", rg: "RG1 SPTC", status: "ativo", rota: "Rota 1" }, adm);
   await chama("PUT", "/api/doc/clientes/cy", { ...ficha(), nome: "CLIENTE DA ROTA 2", cpf: "123.456.789-09", rg: "RG2 SPTC", telefone: "(27) 91111-2222", status: "ativo", rota: "Rota 2" }, adm);
+  const ctOp = { clienteId: "cx", quando: new Date().toISOString(), tipo: "contato", canal: "ligacao", resultado: "nao_atendeu" };
+  const ctNovo = await chama("PUT", "/api/doc/contatos/cto1", ctOp, opc);
+  confere("operador registra contato de cliente da rota dele", ctNovo.status === 200);
+  confere("contato fica com quem registrou", (await docs()).find(d => d.id === "cto1")?.dados.criadoPorNome === op.nome);
+  confere("operador não registra contato de cliente de outra rota", (await chama("PUT", "/api/doc/contatos/cto2", { ...ctOp, clienteId: "cy" }, opc)).status === 403);
+  confere("operador não altera contato já registrado", (await chama("PATCH", "/api/doc/contatos/cto1", { obs: "mudou" }, opc)).status === 403);
   confere("/api/eu informa a rota do operador", (await chama("GET", "/api/eu", null, opc)).json?.rota === "Rota 1");
   const semMov = { ...saldo, movimentos: [] };
   confere("operador não lança contrato já com pagamento", (await chama("PUT", k1, saldo, opc)).status === 403);
@@ -326,6 +332,11 @@ try {
   await chama("PUT", kAnt, { clienteId: "cx", valor: 1000, taxa: 30, modalidade: "juros", dataContrato: "2026-01-10", parcelas: [a1, a3, a2] }, adm);
   const zero = await chama("PATCH", kAnt, { parcelas: [a1, { ...a3, quitada: true, pagamentos: [{ data: "2026-02-10", valor: 0, juros: 0, capital: 0, antecipado: true, desconto: 300, descontoPor: "Adm" }] }, a2] }, adm);
   confere("juros cheio do desconto negativo é recusado", (await chama("PATCH", kAnt, { parcelas: [a1, { ...a3, quitada: true, pagamentos: [{ data: "2026-02-10", valor: 0, juros: 0, capital: 0, desconto: 300, descontoBase: -1 }] }, a2] }, adm)).status === 400);
+  // histórico de contatos
+  const ct = { clienteId: "cli1", contratoId: "x", quando: new Date().toISOString(), tipo: "contato", canal: "ligacao", resultado: "atendeu" };
+  confere("contato sem resultado é recusado", (await chama("PUT", "/api/doc/contatos/ct0", { ...ct, resultado: undefined }, adm)).status === 400);
+  confere("promessa sem data é recusada", (await chama("PUT", "/api/doc/contatos/ct0", { ...ct, resultado: "prometeu" }, adm)).status === 400);
+  confere("tipo de contato estranho é recusado", (await chama("PUT", "/api/doc/contatos/ct0", { ...ct, tipo: "xyz" }, adm)).status === 400);
   confere("parcela antecipada só com desconto (R$ 0) é aceita", zero.status === 200, JSON.stringify(zero.json));
   confere("operador não cancela contrato", (await chama("PATCH", k1, { cancelado: true }, opc)).status === 403);
   const baixa = { perda: { em: "2026-02-11", motivo: "sumiu", por: "Adm", capital: 100, criadoEm: "2026-02-11T12:00:00.000Z" } };
