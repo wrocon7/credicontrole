@@ -325,6 +325,7 @@ try {
   const a3 = { n: 3, venc: "2026-04-10", valor: 300, pagamentos: [] };
   await chama("PUT", kAnt, { clienteId: "cx", valor: 1000, taxa: 30, modalidade: "juros", dataContrato: "2026-01-10", parcelas: [a1, a3, a2] }, adm);
   const zero = await chama("PATCH", kAnt, { parcelas: [a1, { ...a3, quitada: true, pagamentos: [{ data: "2026-02-10", valor: 0, juros: 0, capital: 0, antecipado: true, desconto: 300, descontoPor: "Adm" }] }, a2] }, adm);
+  confere("juros cheio do desconto negativo é recusado", (await chama("PATCH", kAnt, { parcelas: [a1, { ...a3, quitada: true, pagamentos: [{ data: "2026-02-10", valor: 0, juros: 0, capital: 0, desconto: 300, descontoBase: -1 }] }, a2] }, adm)).status === 400);
   confere("parcela antecipada só com desconto (R$ 0) é aceita", zero.status === 200, JSON.stringify(zero.json));
   confere("operador não cancela contrato", (await chama("PATCH", k1, { cancelado: true }, opc)).status === 403);
   const baixa = { perda: { em: "2026-02-11", motivo: "sumiu", por: "Adm", capital: 100, criadoEm: "2026-02-11T12:00:00.000Z" } };

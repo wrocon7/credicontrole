@@ -246,7 +246,7 @@ const abasRota=()=>({todas:"Todas as rotas",...Object.fromEntries(rotas().map(r=
 const meta=(r,k)=>{const m=cfg("metas")||{};return r==="todas"?rotas().reduce((a,x)=>a+(+(m[x]||{})[k]||0),0):+((m[r]||{})[k])||0};
 const lerMetas=f=>{const o={};f.querySelectorAll("[data-meta]").forEach(i=>{const v=+i.value;if(v>0)(o[i.dataset.meta]=o[i.dataset.meta]||{})[i.dataset.k]=r2(v)});return o};
 const mesNome=m=>{const s=parse(m+"-01").toLocaleDateString("pt-BR",{month:"long",year:"numeric"});return s[0].toUpperCase()+s.slice(1)};
-const cfg=k=>{const d={nome:"CrediControle",taxa:20,multaFixa:50,multa:2,mora:0.33,saldoInicial:0,corteDias:1,diasBaixa:90,msg:MSG_COBRANCA};return S.config[k]??d[k]};
+const cfg=k=>{const d={nome:"CrediControle",taxa:20,multaFixa:50,multa:2,mora:0.33,saldoInicial:0,corteDias:1,diasBaixa:90,descontoLimite:50,msg:MSG_COBRANCA};return S.config[k]??d[k]};
 /* ---------- cálculo ---------- */
 /* calculo:inicio — o servidor (calculo.js) usa este trecho nos lembretes do WhatsApp; aqui dentro, só r2, as funções de data, cfg e today */
 // Mensagens: texto padrão, texto de cada rota (Configurações → Mensagens e Pix por rota), chave Pix, multa e juros da rota
@@ -421,6 +421,10 @@ const corte=()=>Math.max(1,parseInt(cfg("corteDias"))||1);
 const emInad=x=>!!x.c.inad||x.e.atraso>=corte();
 // Para dar baixa: contrato atrasado e sem nenhum pagamento há N dias (Configurações, padrão 90). Só avisa o administrador, que
 // dá a baixa ou mantém na cobrança (baixaAviso.ate: o aviso some e volta depois dessa data).
+// Limite de desconto (% dos juros): acima dele o administrador ainda pode dar, com motivo, e o relatório marca
+const limDesc=()=>{const v=parseFloat(cfg("descontoLimite"));return Number.isFinite(v)&&v>=0?v:50};
+const acimaLim=(desc,base)=>base>0&&desc/base*100>limDesc()+0.001;
+const avisoLimite=(desc,base)=>acimaLim(desc,base)?` <span style="color:var(--bad)">Acima do limite de ${pctBR(limDesc())}% dos juros (${pctBR(r2(desc/base*100))}%): fica marcado no relatório de descontos.</span>`:"";
 const ADIA_BAIXA=30,diasBaixa=()=>Math.max(1,parseInt(cfg("diasBaixa"))||90);
 const adiaBaixa=()=>({ate:addDays(today(),ADIA_BAIXA),em:today(),por:eu().nome||""});
 const ultimoPag=c=>[...(c.movimentos||[]),...(c.parcelas||[]).flatMap(p=>p.pagamentos||[])].map(g=>g.data||"").sort().at(-1)||"";
@@ -519,6 +523,7 @@ window.addEventListener("popstate",()=>{if(ignoraVolta){ignoraVolta--;return}if(
 function closeTop(peloVoltar){const ls=$("#layer").querySelectorAll(".scrim");if(!ls.length)return;ls[ls.length-1].remove();if(!peloVoltar&&history.state?.camada){ignoraVolta++;history.back()}}
 function confirmar(msg,ok,label="Confirmar"){openModal(`<h3>${esc(msg)}</h3><div class="row end"><button data-act="close">Voltar</button><button class="pri danger" id="cOk">${esc(label)}</button></div>`);$("#cOk").onclick=async()=>{closeTop();await ok()}}
 document.addEventListener("keydown",e=>{if(e.key==="Escape")closeTop()});
+document.addEventListener("change",e=>{if(e.target.id==="relDia"&&e.target.value){ui.relDia=e.target.value>today()?today():e.target.value;render()}});
 const formData=f=>Object.fromEntries(new FormData(f).entries());
 
 /* ---------- gráficos ---------- */
@@ -880,7 +885,8 @@ const celPct=(v,m)=>{const p=pct(v,m);return p===null?'<span class="muted">—</
 function projecao(v,P){const t=today();if(t<P.de||t>=P.ate)return v;return r2(v/(days(P.de,t)+1)*(days(P.de,P.ate)+1))}
 const tabela=(cab,linhas,vazio,rodape="")=>linhas.length?`<div class="tbl"><table><thead><tr>${cab.map(h=>`<th${h.startsWith("#")?' class="num"':""}>${h.replace(/^#/,"")}</th>`).join("")}</tr></thead><tbody>${linhas.join("")}${rodape}</tbody></table></div>`:`<div class="empty">${vazio}</div>`;
 const painel=(titulo,dir,corpo)=>`<section class="panel" style="margin-bottom:14px"><header><h2>${titulo}</h2><span class="muted">${dir||""}</span></header>${corpo}</section>`;
-const REL={resumo:"Resumo",fechamento:"Fechamento de caixa",metas:"Atingimento de metas",carteira:"Carteira e inadimplência",rentabilidade:"Rentabilidade",comparativo:"Comparativo mensal"};
+const REL={resumo:"Resumo",fechamento:"Fechamento de caixa",dia:"Fechamento do dia",fluxo:"Fluxo de caixa previsto",metas:"Atingimento de metas",carteira:"Carteira e inadimplência",rentabilidade:"Rentabilidade",descontos:"Descontos",comparativo:"Comparativo mensal"};
+const SEM_PER=["carteira","dia","fluxo"];
 
 const RELV={};
 RELV.resumo=(R,P,abas)=>{const n=numsRel(R,P);
@@ -911,6 +917,47 @@ RELV.fechamento=(R,P,abas)=>{
   ${painel("Por forma de pagamento",P.nome,tabela(["Forma","#Lançamentos","#Entradas","#Saídas","#Resultado"],formas.map(f=>`<tr><td>${esc(f.k)}</td><td class="num">${f.n}</td><td class="num" style="color:var(--ok)">${money(f.e)}</td><td class="num" style="color:var(--bad)">${money(f.s)}</td><td class="num"><b>${money(f.e-f.s)}</b></td></tr>`),"Nada no período."))}
   ${(n=>n.baixas.length||n.recSum.length?`<div class="kpis">${kpi("Perdas (arquivo morto)",money(n.perdas),n.baixas.length+" baixa"+(n.baixas.length===1?"":"s")+" · fora do caixa",n.perdas?"bad":"")}${kpi("Recuperado do arquivo morto",money(n.recuperado),"já está nas entradas acima · entra todo no lucro",n.recuperado?"ok":"")}</div>${painelPerdas(n,P)}`:"")(numsRel(R,P))}
   ${painel("Movimento por dia","só os dias com lançamento",tabela(["Dia","#Lançamentos","#Entradas","#Saídas","#Resultado do dia","#Saldo acumulado"],dias.map(d=>{acc=r2(acc+d.e-d.s);return `<tr><td>${fdate(d.k)}</td><td class="num">${d.n}</td><td class="num" style="color:var(--ok)">${money(d.e)}</td><td class="num" style="color:var(--bad)">${money(d.s)}</td><td class="num">${money(d.e-d.s)}</td><td class="num"><b>${money(acc)}</b></td></tr>`}),"Nada no período."))}`;
+};
+const qtd=(n,p)=>n+" "+p+(n===1?"":"s");
+// Fechamento do dia: o que entrou e saiu num dia, por forma de pagamento e por rota, para bater com o banco e o dinheiro
+RELV.dia=(R,P,abas)=>{
+  const d=ui.relDia||today(),tx=S.transacoes.filter(x=>x.data===d&&daRota(x,R)).sort((a,b)=>String(a.criadoEm||"").localeCompare(String(b.criadoEm||""))),e=somaTipo(tx,"entrada"),s=somaTipo(tx,"saida");
+  const fm=x=>x.forma||"Sem forma",formas=[...new Set(["Pix","Dinheiro","Transferência","Cartão",...tx.map(fm)])].filter(f=>tx.some(x=>fm(x)===f)||["Pix","Dinheiro"].includes(f));
+  const ef=f=>somaTipo(tx.filter(x=>fm(x)===f),"entrada"),sf=f=>somaTipo(tx.filter(x=>fm(x)===f),"saida");
+  const porRota=R==="todas"?rotasComDados(abas,k=>tx.some(x=>daRota(x,k))).map(k=>{const q=tx.filter(x=>daRota(x,k));return `<tr><td><b>${esc(abas[k])}</b></td>${formas.map(f=>`<td class="num">${money(somaTipo(q.filter(x=>fm(x)===f),"entrada")-somaTipo(q.filter(x=>fm(x)===f),"saida"))}</td>`).join("")}<td class="num"><b>${money(somaTipo(q,"entrada")-somaTipo(q,"saida"))}</b></td></tr>`}):[];
+  return `<div class="kpis">${kpi("Entradas",money(e),qtd(tx.filter(x=>x.tipo==="entrada").length,"lançamento"))}${kpi("Saídas",money(s),qtd(tx.filter(x=>x.tipo==="saida").length,"lançamento"))}${kpi("Resultado do dia",money(e-s),fdate(d),e-s<0?"bad":"")}${kpi("Dinheiro em espécie",money(ef("Dinheiro")-sf("Dinheiro")),"entradas − saídas em dinheiro")}</div>
+  ${painel("Por forma de pagamento",fdate(d),tabela(["Forma","#Lançamentos","#Entradas","#Saídas","#Resultado"],formas.map(f=>`<tr><td>${esc(f)}</td><td class="num">${tx.filter(x=>fm(x)===f).length}</td><td class="num" style="color:var(--ok)">${money(ef(f))}</td><td class="num" style="color:var(--bad)">${money(sf(f))}</td><td class="num"><b>${money(ef(f)-sf(f))}</b></td></tr>`),"Nenhum lançamento neste dia.",`<tr><td><b>Total</b></td><td class="num">${tx.length}</td><td class="num">${money(e)}</td><td class="num">${money(s)}</td><td class="num"><b>${money(e-s)}</b></td></tr>`))}
+  ${porRota.length?painel("Por rota e forma","resultado (entradas − saídas)",tabela(["Rota",...formas.map(f=>"#"+f),"#Total"],porRota,"")):""}
+  ${painel("Lançamentos do dia",tx.length+" lançamento"+(tx.length===1?"":"s"),tabela(["Hora","Descrição","Rota","Forma","Quem lançou","#Valor"],tx.map(x=>`<tr${x.contratoId?` class="click" data-act="verContrato" data-id="${esc(x.contratoId)}"`:""}><td>${x.criadoEm?horaDe(x.criadoEm):"—"}</td><td>${esc(x.descricao||x.categoria||"")}</td><td>${esc(rotaDoc(x)||"—")}</td><td>${esc(fm(x))}</td><td>${esc(x.criadoPorNome||"—")}</td><td class="num" style="color:var(${x.tipo==="entrada"?"--ok":"--bad"})">${x.tipo==="entrada"?"":"− "}${money(x.valor)}</td></tr>`),"Nenhum lançamento neste dia."))}`;
+};
+// Fluxo previsto: o que está atrasado e o que vence em cada uma das próximas 8 semanas (parcelas em aberto, sem multa futura)
+RELV.fluxo=(R,P,abas)=>{
+  const t=today(),ab=abertas().filter(x=>daRota(x.c,R)),seg=segunda(t),atr=ab.filter(x=>x.p.venc<t);
+  const sem=[...Array(8)].map((_,k)=>{const ini=addDays(seg,7*k),fim=addDays(ini,6),l=ab.filter(x=>x.p.venc>=(k?ini:t)&&x.p.venc<=fim);return {ini,fim,l,v:soma(l,x=>x.e.devido)}});
+  const recSem=[1,2,3,4].map(k=>{const ini=addDays(seg,-7*k),fim=addDays(ini,6);return soma(S.transacoes.filter(x=>x.tipo==="entrada"&&x.contratoId&&x.data>=ini&&x.data<=fim&&daRota(x,R)),x=>x.valor)});
+  const tot=soma(sem,w=>w.v),va=soma(atr,x=>x.e.devido);let acc=0;
+  const porRota=R==="todas"?rotasComDados(abas,k=>ab.some(x=>daRota(x.c,k))).map(k=>{const q=ab.filter(x=>daRota(x.c,k)),f=n=>soma(q.filter(x=>x.p.venc>=t&&x.p.venc<=addDays(seg,7*n-1)),x=>x.e.devido);return `<tr><td><b>${esc(abas[k])}</b></td><td class="num" style="color:var(--bad)">${money(soma(q.filter(x=>x.p.venc<t),x=>x.e.devido))}</td><td class="num">${money(f(1))}</td><td class="num">${money(f(4))}</td><td class="num"><b>${money(f(8))}</b></td></tr>`}):[];
+  const curto=s=>fdate(s).slice(0,5);
+  return `<div class="kpis">${kpi("Em atraso hoje",money(va),qtd(new Set(atr.map(x=>x.c.id)).size,"contrato"),va?"bad":"")}${kpi("Vence nesta semana",money(sem[0].v),qtd(sem[0].l.length,"parcela")+", de hoje a "+fdate(sem[0].fim))}${kpi("Próximas 8 semanas",money(tot),"até "+fdate(sem[7].fim))}${kpi("Recebido por semana",money(r2(soma(recSem,v=>v)/4)),"média das últimas 4 semanas")}</div>
+  ${painel("Previsto por semana","parcelas em aberto, pelo vencimento",`<div class="body">${bars(sem.map(w=>({l:curto(w.ini),v:w.v,t:curto(w.ini)+" a "+curto(w.fim)})),{h:180})}</div>`+tabela(["Semana","#Parcelas","#Previsto","#Acumulado"],sem.map((w,k)=>{acc=r2(acc+w.v);return `<tr><td>${k?fdate(w.ini):"Hoje ("+fdate(t)+")"} a ${fdate(w.fim)}</td><td class="num">${w.l.length}</td><td class="num">${money(w.v)}</td><td class="num">${money(acc)}</td></tr>`}),"",`<tr><td><b>Total</b></td><td class="num">${soma(sem,w=>w.l.length)}</td><td class="num"><b>${money(tot)}</b></td><td></td></tr>`))}
+  ${porRota.length?painel("Por rota","",tabela(["Rota","#Em atraso","#Esta semana","#4 semanas","#8 semanas"],porRota,"")):""}
+  <p class="muted" style="margin:0">O previsto é o valor das parcelas em aberto (o que falta pagar de cada uma). Atrasos podem crescer com multa e juros por dia; contratos em Aguardando Pix, simulações e o arquivo morto não entram. Saldo devedor entra no vencimento, com os juros até lá.</p>`;
+};
+// Descontos concedidos no período, com o motivo, quem deu e se passou do limite
+RELV.descontos=(R,P)=>{
+  const lim=limDesc(),L=[];
+  for(const c of S.contratos){if(c.cancelado||!daRota(c,R))continue;
+    if(isSaldo(c)){for(const m of c.movimentos||[])if(+m.perdao>0&&noPer(m.data,P))L.push({d:m.data,c,parc:"—",v:+m.perdao,b:m.descontoBase??null,mot:m.motivo,por:(txDe(m.txJ)||txDe(m.txC))?.criadoPorNome});continue}
+    const G=new Map();
+    for(const p of c.parcelas||[])for(const g of p.pagamentos||[]){if(!noPer(g.data,P)||!(+g.desconto>0||g.antecipado))continue;
+      const k=g.antecipado?g.data+"|a":g.data+"|"+p.n+"|"+(g.txId||""),o=G.get(k)||{d:g.data,c,ps:[],v:0,b:0,semB:false,mot:"",por:""};
+      if(+g.desconto>0){o.ps.push(p.n);o.v=r2(o.v+(+g.desconto));o.mot=o.mot||g.motivo||"";o.por=o.por||g.descontoPor||""}
+      if(g.descontoBase!=null)o.b=r2(o.b+(+g.descontoBase));else if(+g.desconto>0)o.semB=true;G.set(k,o)}
+    for(const o of G.values())if(o.v>0)L.push({...o,parc:o.ps.join(", "),b:o.semB?null:o.b})}
+  L.sort((a,b)=>b.d.localeCompare(a.d));const ac=L.filter(x=>x.b>0&&acimaLim(x.v,x.b));
+  return `<div class="kpis">${kpi("Descontos no período",money(soma(L,x=>x.v)),L.length+" desconto"+(L.length===1?"":"s"))}${kpi("Acima do limite",money(soma(ac,x=>x.v)),ac.length+" desconto"+(ac.length===1?"":"s"),ac.length?"bad":"")}${kpi("Limite atual",pctBR(lim)+"% dos juros","muda em Configurações")}</div>
+  ${painel("Descontos concedidos",P.nome,tabela(["Data","Cliente","Rota","Parcelas","#Desconto","#Juros cheio","#%","Motivo","Quem deu"],L.map(x=>`<tr class="click" data-act="verContrato" data-id="${x.c.id}"><td>${fdate(x.d)}</td><td><b>${esc(cli(x.c.clienteId).nome)}</b>${x.b>0&&acimaLim(x.v,x.b)?' <span class="pill bad">acima do limite</span>':""}</td><td>${esc(rotaDoc(x.c)||"—")}</td><td>${esc(x.parc)}</td><td class="num">${money(x.v)}</td><td class="num">${x.b>0?money(x.b):"—"}</td><td class="num">${x.b>0?pctBR(r2(x.v/x.b*100))+"%":"—"}</td><td>${esc(x.mot||"—")}</td><td>${esc(x.por||"—")}</td></tr>`),"Nenhum desconto neste período."))}
+  <p class="muted" style="margin:0">Juros cheio = os juros que seriam cobrados naquela operação. Descontos de antes desta versão aparecem sem o juros cheio e sem o motivo.</p>`;
 };
 RELV.metas=(R,P,abas)=>{
   const fator=fatorMeses(P),emAndamento=today()>=P.de&&today()<P.ate;
@@ -967,11 +1014,12 @@ RELV.comparativo=(R,P)=>{
 VIEWS.relatorios=()=>{
   if(!S.usuariosPedidos){S.usuariosPedidos=true;fetch("/api/usuarios").then(r=>r.ok?r.json():[]).then(l=>{S.usuarios=Array.isArray(l)?l:[];render()}).catch(()=>{})}
   const abas=abasRota();if(!abas[ui.relRota])ui.relRota="todas";if(!REL[ui.relTab])ui.relTab="resumo";
-  const R=ui.relRota,P=periodo(),nome=abas[R],semPer=ui.relTab==="carteira";
-  return `<div class="so-print"><h2 style="margin:0">${esc(cfg("nome"))} · ${REL[ui.relTab]} · ${R==="todas"?"todas as rotas":esc(nome)}</h2><div class="muted">${semPer?"Posição de "+fdate(today()):ui.relTab==="comparativo"?"12 meses até "+mesNome(P.ate.slice(0,7)):esc(P.nome)} · gerado em ${new Date().toLocaleString("pt-BR")}</div><hr style="border:0;border-top:1px solid var(--line);margin:8px 0 12px"></div>
+  const R=ui.relRota,P=periodo(),nome=abas[R],semPer=SEM_PER.includes(ui.relTab),dia=ui.relDia||today();
+  return `<div class="so-print"><h2 style="margin:0">${esc(cfg("nome"))} · ${REL[ui.relTab]} · ${R==="todas"?"todas as rotas":esc(nome)}</h2><div class="muted">${semPer?(ui.relTab==="dia"?"Dia "+fdate(dia):"Posição de "+fdate(today())):ui.relTab==="comparativo"?"12 meses até "+mesNome(P.ate.slice(0,7)):esc(P.nome)} · gerado em ${new Date().toLocaleString("pt-BR")}</div><hr style="border:0;border-top:1px solid var(--line);margin:8px 0 12px"></div>
   <div class="toolbar"><div class="tabs">${tabs("relTab",REL)}</div></div>
   <div class="toolbar"><div class="tabs">${tabs("relRota",abas)}</div></div>
-  ${semPer?`<div class="toolbar"><span class="muted">A carteira mostra a posição de hoje (${fdate(today())}).</span></div>`:`<div class="toolbar">${seletorPeriodo()}<span class="muted" style="margin-left:auto">${esc(nome)} · ${ui.relTab==="comparativo"?"12 meses até "+mesNome(P.ate.slice(0,7)):esc(P.nome)}</span></div>`}
+  ${ui.relTab==="dia"?`<div class="toolbar"><button class="sm" data-act="relDia" data-v="-1">‹ Dia anterior</button><input type="date" id="relDia" value="${dia}" max="${today()}" style="width:auto" aria-label="Dia do fechamento"><button class="sm" data-act="relDia" data-v="1" ${dia>=today()?"disabled":""}>Próximo dia ›</button><button class="sm" data-act="relDia" data-v="0">Hoje</button></div>`
+    :semPer?`<div class="toolbar"><span class="muted">${ui.relTab==="fluxo"?"Previsão a partir de hoje":"A carteira mostra a posição de hoje"} (${fdate(today())}).</span></div>`:`<div class="toolbar">${seletorPeriodo()}<span class="muted" style="margin-left:auto">${esc(nome)} · ${ui.relTab==="comparativo"?"12 meses até "+mesNome(P.ate.slice(0,7)):esc(P.nome)}</span></div>`}
   ${RELV[ui.relTab](R,P,abas)}`;
 };
 // situação dos números no WhatsGW: pede uma vez por abertura de Configurações
@@ -1004,6 +1052,7 @@ VIEWS.ajustes=()=>`${pedeZapEstado()}<section class="panel"><header><h2>Configur
   <label class="f">Juros por dia de atraso (% da parcela)<input name="mora" id="cfgMora" type="number" step="0.001" min="0" value="${cfg("mora")}"><span class="muted" style="font-weight:400">Contratos novos já nascem com ele e calculam sozinhos. Nos que estão com 0%, ele vem como sugestão junto com a multa.</span></label>
   <label class="f">Dias de atraso para entrar em Inadimplentes<input name="corteDias" id="cfgCorte" type="number" step="1" min="1" value="${corte()}"><span class="muted" style="font-weight:400">Contratos marcados à mão entram antes disso.</span></label>
   <label class="f">Dias sem pagar para avisar a baixa<input name="diasBaixa" type="number" step="1" min="1" value="${diasBaixa()}"><span class="muted" style="font-weight:400">O administrador vê o aviso e decide. Nada é baixado sozinho.</span></label>
+  <label class="f">Limite de desconto (% dos juros)<input name="descontoLimite" type="number" step="0.1" min="0" max="100" value="${limDesc()}"><span class="muted" style="font-weight:400">Todo desconto pede o motivo. Acima do limite, o desconto fica marcado em Relatórios → Descontos.</span></label>
   <label class="f full">Mensagem de cobrança<textarea name="msg" id="cfgMsg">${esc(modeloGeral("cobranca"))}</textarea><span class="muted" style="font-weight:400">Vale para as rotas sem texto próprio. Use {nome}, {parcela}, {valor}, {vencimento}, {atraso}, {pixempresa}, {multa} e {juros}.</span></label>
   <label class="f full">Mensagem do resumo do contrato<textarea name="msgResumo" style="min-height:260px">${esc(modeloGeral("resumo"))}</textarea><span class="muted" style="font-weight:400">Vale para as rotas sem texto próprio. Use {nome}, {valor}, {pix} (chave do cliente), {opcao} (Parcelado ou Pagamento único), {parcelas}, {total}, {pixempresa} (chave para o cliente pagar), {multa} e {juros} (por dia de atraso). Vazio volta ao texto padrão.</span></label>
   ${blocosRota()}
@@ -1466,7 +1515,7 @@ function formPagar(cid,n,extra=0){
   <div id="menor" class="full" hidden style="border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--warn-bg,#fff8e6)">
     <b>Pagamento menor que o devido</b> <span class="muted" id="mFaltou"></span>
     <div class="form" style="margin-top:8px">
-      <label class="f full">Motivo (opcional)<input name="motivo" maxlength="300" placeholder="Ex.: cliente pediu para pagar o resto na próxima"></label>
+      <label class="f full"><span id="tMot">Motivo (opcional)</span><input name="motivo" maxlength="300" placeholder="Ex.: cliente pediu para pagar o resto na próxima"></label>
       <label class="f full">O que faltou<select name="destino">${prox?`<option value="prox">Somar na próxima parcela (${prox.n}/${c.parcelas.length}, vence ${fdate(prox.venc)})</option>`:""}<option value="esta">Deixar em aberto nesta parcela</option>${ultima?`<option value="nova">Criar nova parcela (${nNova}, vence ${fdate(vNova)})</option>`:""}${podeQuitar?`<option value="quitar">Quitar o contrato (desconto nos juros)</option>`:""}</select></label>
       <label class="f">Juros por atraso (%)<input name="jurosPct" type="number" step="0.01" min="0" placeholder="0"></label>
       <label class="f"><span id="tJVal">Juros por atraso (R$)</span><input name="jurosVal" type="number" step="0.01" min="0" placeholder="0,00"></label>
@@ -1485,8 +1534,9 @@ function formPagar(cid,n,extra=0){
     const j=r2(+F("jurosVal").value||0),nx=F("destino").value==="prox"&&prox,qt=F("destino").value==="quitar";
     $("#mFaltou").textContent="· faltou "+money(faltou);
     F("jurosPct").closest("label").hidden=qt||nv;F("jurosVal").closest("label").hidden=qt;$("#tJVal").textContent=nv?"Juros da nova parcela (R$)":"Juros por atraso (R$)";
-    if(qt){const capOk=r2(+F("pcap").value||0)>=r2(capFalta(c,p))-0.009;
-      $("#mResumo").innerHTML=capOk?`O contrato fica <b>quitado</b>. Os ${money(faltou)} que faltaram viram <b>desconto nos juros</b>: entram em Descontos concedidos, e o caixa recebe só ${money(v)}.`:`<span style="color:var(--bad)">Só dá para quitar com desconto quando o capital está todo pago (${money(capFalta(c,p))} nesta parcela).</span>`;return}
+    $("#tMot").textContent=qt?"Motivo do desconto (obrigatório)":"Motivo (opcional)";
+    if(qt){const capOk=r2(+F("pcap").value||0)>=r2(capFalta(c,p))-0.009,baseJ=Math.max(0,r2(ed.devido-capFalta(c,p)));
+      $("#mResumo").innerHTML=capOk?`O contrato fica <b>quitado</b>. Os ${money(faltou)} que faltaram viram <b>desconto nos juros</b>: entram em Descontos concedidos, e o caixa recebe só ${money(v)}.${avisoLimite(faltou,baseJ)}`:`<span style="color:var(--bad)">Só dá para quitar com desconto quando o capital está todo pago (${money(capFalta(c,p))} nesta parcela).</span>`;return}
     $("#mResumo").textContent=nv?`Esta parcela fica paga. Nasce a parcela ${nNova}, com vencimento em ${fdate(vNova)}: ${money(faltou)} que faltou + ${money(j)} de juros = ${money(r2(faltou+j))}. Juros sugerido: ${pctBR(+c.taxa||0)}% sobre ${money(capResta())} de capital.`:nx?`A parcela ${prox.n} passa de ${money(prox.valor)} para ${money(r2(prox.valor+faltou+j))} (${money(faltou)} que faltou${j?" + "+money(j)+" de juros":""}). Esta parcela fica paga.`
       :`Ficam em aberto nesta parcela ${money(r2(faltou+j))}${j?" (com "+money(j)+" de juros)":""}.`};
   // valor recebido = capital + juros: mexer num não muda o outro
@@ -1506,6 +1556,7 @@ function formPagar(cid,n,extra=0){
     if(!(v>0)){toast("Digite o capital ou o juros recebido.");return}
     if(Math.abs(pj+pc-v)>0.009){toast(`Juros + capital (${money(r2(pj+pc))}) precisam dar o valor recebido (${money(v)}).`);return}
     const capFaltou=Math.max(0,r2(capFalta(c2,p2)-pc)); // capital que o cliente não pagou: vai junto para a próxima parcela
+    if(quitar&&!motivo){toast("Escreva o motivo do desconto.");return}
     if(quitar&&(!souAdmin()||capFaltou>0.009||!c2.parcelas.every(x=>x.n===n||quitadaP(x)))){toast("Só dá para quitar com desconto na última parcela em aberto, com o capital todo pago.");return}
     const nova=menor&&d.destino==="nova";
     if(nova&&!c2.parcelas.every(x=>x.n===n||quitadaP(x))){toast("A nova parcela só sai da última parcela em aberto.");return}
@@ -1514,7 +1565,7 @@ function formPagar(cid,n,extra=0){
     // quanto deste pagamento é multa e juros de atraso (para o fechamento): o juros que passa do juros normal da parcela
     const jNormal=Math.max(0,r2(p2.valor-capPrev(c2,p2)-(p2.pagamentos||[]).reduce((a,g)=>a+divPag(c2,p2,g).juros-(+g.multa||0),0)));
     const multa=ed.atraso>0||p2.multaFixa?Math.max(0,Math.min(r2(pj-jNormal),Math.max(r2(ed.multa+ed.mora+extra),r2(v+ed.pago-p2.valor)))):0;
-    const pg={data:d.data,valor:v,txId,forma:d.forma,juros:pj,capital:pc,...(multa>0?{multa}:{}),...(menor&&motivo?{motivo}:{}),...(quitar?{desconto:faltou,descontoPor:eu().nome||""}:{})};
+    const pg={data:d.data,valor:v,txId,forma:d.forma,juros:pj,capital:pc,...(multa>0?{multa}:{}),...(menor&&motivo?{motivo}:{}),...(quitar?{desconto:faltou,descontoPor:eu().nome||"",descontoBase:Math.max(0,r2(ed.devido-capFalta(c2,p2)))}:{})};
     let parcelas;
     if(nx){ // o que faltou (e os juros) vai para a próxima parcela; esta fica paga com o valor recebido
       const reduz=r2(Math.max(0,Math.min(p2.valor,p2.valor-ed.pago-v))); // a parcela fica com o que foi pago dela; multa e mora que faltaram vão só para a próxima
@@ -1546,6 +1597,7 @@ function formAntecipar(cid,tudo){
   <label class="f full">Valor recebido (R$)<input name="valor" type="number" step="0.01" readonly tabindex="-1" style="font-weight:700;font-size:1.15em;background:var(--surface-2,#f3f5f3)"></label>
   <label class="f">Data do pagamento<input name="data" type="date" required value="${today()}"></label>
   <label class="f">Forma<select name="forma"><option>Pix</option><option>Dinheiro</option><option>Transferência</option><option>Cartão</option></select></label>
+  <label class="f full" id="lMot">Motivo do desconto (obrigatório)<input name="motivo" maxlength="300" placeholder="Ex.: cliente quitou antes, combinado sem os juros das próximas"></label>
   <p class="full muted" id="aRes" style="margin:0"></p>
   <div class="row end full"><button type="button" data-act="close">Cancelar</button><button class="pri" type="submit">${tudo?"Quitar contrato":"Registrar antecipação"}</button></div></form>`);
   const f=$("#fAnt"),F=k=>f.elements[k];let jMexeu=false;
@@ -1560,7 +1612,8 @@ function formAntecipar(cid,tudo){
     $("#aTab").innerHTML=L.map(x=>`<div><span>Parcela ${x.p.n}/${N} · ${fdate(x.p.venc)}${x.e.atraso?` · ${x.e.atraso} dia${x.e.atraso>1?"s":""} de atraso`:""}</span><span>capital ${money(x.cap)} + juros ${money(x.jur)}</span></div>`).join("")+`<div class="t"><span>Valor cheio</span><span>${money(r2(cap+cheio))}</span></div>`;
     const desc=r2(cheio-j),quita=L.length===c.parcelas.filter(p=>!quitadaP(p)).length;
     $("#aRes").innerHTML=j>cheio+0.009?`<span style="color:var(--bad)">O juros cobrado passa do juros cheio (${money(cheio)}).</span>`
-      :`${L.length} parcela${L.length>1?"s ficam pagas":" fica paga"}${quita?" e o contrato fica <b>quitado</b>":""}.${desc>0.009?` Desconto nos juros: <b>${money(desc)}</b> (entra em Descontos concedidos).`:""}`;
+      :`${L.length} parcela${L.length>1?"s ficam pagas":" fica paga"}${quita?" e o contrato fica <b>quitado</b>":""}.${desc>0.009?` Desconto nos juros: <b>${money(desc)}</b> (entra em Descontos concedidos).${avisoLimite(desc,cheio)}`:""}`;
+    $("#lMot").hidden=!(desc>0.009);
     return {L,cap,cheio,j,desc,quita}};
   f.addEventListener("input",e=>{if(e.target.name==="jur")jMexeu=true;conta()});
   f.addEventListener("change",e=>{if(e.target.name==="tira"||e.target.name==="qtd")jMexeu=false;conta()});conta();setTimeout(()=>F("jur").focus(),0);
@@ -1569,12 +1622,13 @@ function formAntecipar(cid,tudo){
     const dt=d.data||today(),L=linhas(c2,dt),cheio=r2(L.reduce((a,x)=>a+x.jur,0)),j=Math.max(0,r2(+d.jur||0));
     if(!L.length){closeTop();toast("Não há parcela em aberto.");return}
     if(j>cheio+0.009){toast(`O juros cobrado passa do juros cheio (${money(cheio)}).`);return}
+    const motivo=String(d.motivo||"").trim().slice(0,300);if(cheio-j>0.009&&!motivo){toast("Escreva o motivo do desconto.");return}
     // o juros cobrado vai primeiro para as primeiras parcelas; o resto de cada uma vira desconto
     let resta=j;const nome=cli(c2.clienteId).nome,quem=eu().nome||"",ops=[],agora=new Date().toISOString();
     const pagos=new Map(L.map(x=>{const jur=r2(Math.min(resta,x.jur));resta=r2(resta-jur);const v=r2(x.cap+jur),desconto=r2(x.jur-jur),txId=v>0?uid("tx"):null;
       const multa=x.e.atraso>0?Math.max(0,Math.min(jur,r2(x.e.multa+x.e.mora))):0;
       if(txId)ops.push({op:"gravar",col:"transacoes",id:txId,dados:{tipo:"entrada",valor:v,data:dt,categoria:"Recebimento de parcela",descricao:`Parcela ${x.p.n}/${c2.parcelas.length} · ${nome} · ${tudo?"quitação antecipada":"antecipação"} · capital ${money(x.cap)} (juros ${money(jur)})${desconto>0?` · desconto de ${money(desconto)} nos juros`:""}`,forma:d.forma,contratoId:cid,clienteId:c2.clienteId,rota:rotaCli(c2.clienteId),juros:jur,capital:x.cap,...(multa>0?{multa}:{}),criadoEm:agora}});
-      return [x.p.n,{data:dt,valor:v,forma:d.forma,juros:jur,capital:x.cap,antecipado:true,...(txId?{txId}:{}),...(multa>0?{multa}:{}),...(desconto>0?{desconto,descontoPor:quem}:{})}]}));
+      return [x.p.n,{data:dt,valor:v,forma:d.forma,juros:jur,capital:x.cap,antecipado:true,descontoBase:x.jur,...(txId?{txId}:{}),...(multa>0?{multa}:{}),...(desconto>0?{desconto,descontoPor:quem,motivo}:{})}]}));
     const parcelas=c2.parcelas.map(p=>pagos.has(p.n)?{...p,pagamentos:[...(p.pagamentos||[]),pagos.get(p.n)],quitada:true}:p);
     const desc=r2(cheio-j),grava=async()=>{try{await gravaJuntos([{op:"mesclar",col:"contratos",id:cid,dados:{parcelas}},...ops]);
       closeTop();toast(parcelas.every(quitadaP)?"Contrato quitado"+(desc>0?" com desconto de "+money(desc)+" nos juros":""):`${L.length} parcelas antecipadas`);if($(".drawer"))setTimeout(()=>verContrato(cid),300)}catch(_){}};
@@ -1591,6 +1645,7 @@ function formPagarSaldo(cid){
   <label class="f man" hidden>Vai para juros (R$)<input name="juros" type="number" step="0.01" min="0"></label>
   <label class="f man" hidden>Vai para capital (R$)<input name="capital" type="number" step="0.01" min="0"></label>
   <div class="f full man" id="pgFalta" hidden></div>
+  <label class="f full" id="pgMot" hidden>Motivo do desconto (obrigatório)<input name="motivo" maxlength="300"></label>
   <label class="f">Forma<select name="forma"><option>Pix</option><option>Dinheiro</option><option>Transferência</option><option>Cartão</option></select></label>
   <label class="f">Novo vencimento (opcional)<input name="novoVenc" type="date"></label>
   <div class="calc full" id="pgSplit"></div>
@@ -1607,7 +1662,8 @@ function formPagarSaldo(cid){
     else{v=r2(+F("valor").value||0);pj=Math.min(v,x.jurosHoje);pc=r2(v-pj)}
     const dep=r2(x.saldoBase-pc+Math.max(0,x.jurosHoje-pj)-perdao);
     $("#pgCalc").innerHTML=`<div><span>Saldo depois do último movimento (${fdate(x.ultima)})</span><span>${money(x.saldoBase)}</span></div><div><span>Juros de ${x.diasHoje} dias (${(+c.taxa).toLocaleString("pt-BR")}% ao mês ÷ 30)</span><span>${money(x.jurosHoje)}</span></div><div class="t"><span>Para quitar em ${fdate(dt)}</span><span>${money(x.saldoHoje)}</span></div>`;
-    $("#pgSplit").innerHTML=v>0?`<div><span>Vai para juros</span><span>${money(pj)}</span></div><div><span>Vai para capital</span><span>${money(pc)}</span></div>${perdao?`<div><span>Desconto nos juros</span><span>${money(perdao)}</span></div>`:""}<div class="t"><span>${dep<=0.009?"Contrato quitado":"Saldo depois do pagamento"}</span><span>${money(Math.max(0,dep))}</span></div>`:"";
+    $("#pgSplit").innerHTML=v>0?`<div><span>Vai para juros</span><span>${money(pj)}</span></div><div><span>Vai para capital</span><span>${money(pc)}</span></div>${perdao?`<div><span>Desconto nos juros</span><span>${money(perdao)}</span></div>${acimaLim(perdao,x.jurosHoje)?`<div style="color:var(--bad)"><span>Acima do limite de ${pctBR(limDesc())}% dos juros</span><span>${pctBR(r2(perdao/x.jurosHoje*100))}%</span></div>`:""}`:""}<div class="t"><span>${dep<=0.009?"Contrato quitado":"Saldo depois do pagamento"}</span><span>${money(Math.max(0,dep))}</span></div>`:"";
+    $("#pgMot").hidden=!(perdao>0);
     return {x,v,pj,pc,dep,man,perdao}};
   f.oninput=calc;calc();
   f.querySelectorAll("[data-fill]").forEach(b=>b.onclick=()=>{const x=extrato(c,F("data").value||t),j=b.dataset.fill==="juros";
@@ -1621,9 +1677,10 @@ function formPagarSaldo(cid){
     if(d.data<x.ultima){toast("A data não pode ser anterior ao último movimento ("+fdate(x.ultima)+").");return}
     if(!man&&v>x.saldoHoje+0.009){toast("O valor passa do total para quitar ("+money(x.saldoHoje)+").");return}
     if(man&&dep<-0.009){toast("O capital passa do saldo devedor ("+money(x.saldoBase)+").");return}
+    const motivo=String(d.motivo||"").trim().slice(0,300);if(perdao>0&&!motivo){toast("Escreva o motivo do desconto.");return}
     const now=new Date().toISOString(),nome=cli(c.clienteId).nome,base={tipo:"entrada",data:d.data,forma:d.forma,contratoId:c.id,clienteId:c.clienteId,rota:rotaCli(c.clienteId),criadoEm:now};
     const m={id:uid("mv"),data:d.data,valor:v,juros:pj,capital:pc,forma:d.forma,criadoEm:now},mud={},caixa=[];
-    if(man){m.manual=true;if(perdao>0)m.perdao=perdao}
+    if(man){m.manual=true;if(perdao>0)Object.assign(m,{perdao,motivo,descontoBase:x.jurosHoje})}
     if(pj>0){m.txJ=uid("tx");caixa.push({op:"gravar",col:"transacoes",id:m.txJ,dados:{...base,valor:pj,categoria:"Pagamento de juros",descricao:"Juros · "+nome}})}
     if(pc>0){m.txC=uid("tx");caixa.push({op:"gravar",col:"transacoes",id:m.txC,dados:{...base,valor:pc,categoria:"Pagamento de capital",descricao:"Capital · "+nome}})}
     if(d.novoVenc&&d.novoVenc!==c.vencimento&&dep>0.009){m.vencAnterior=c.vencimento;mud.vencimento=d.novoVenc;mud.renegociacoes=[...(c.renegociacoes||[]),{data:d.data,de:c.vencimento,para:d.novoVenc,motivo:"Pagamento de "+money(v),movId:m.id}]}
@@ -1790,6 +1847,7 @@ document.addEventListener("click",async e=>{
     case"desmarcarInad":confirmar("Tirar este contrato da inadimplência? Ele só volta para a lista se passar do corte de dias.",async()=>{try{await upd("contratos",id,{inad:null});toast("Marcação removida");setTimeout(()=>verContrato(id),300)}catch(_){}},"Tirar");break;
     case"novoLanc":formLanc();break;
     case"pdf":window.print();break;
+    case"relDia":{const v=+a.dataset.v;ui.relDia=v?addDays(ui.relDia||today(),v):today();if(ui.relDia>today())ui.relDia=today();render();break}
     case"relDoCaixa":ui.relRota=ui.cxRota;ui.relTab="fechamento";location.hash="relatorios";break;
     case"perAtalho":{const v=a.dataset.v,t=today(),k=a.dataset.k||"per";ui[k]=v==="ano"?{tipo:"periodo",mes:ui[k].mes,de:t.slice(0,4)+"-01-01",ate:t.slice(0,4)+"-12-31"}:{...ui[k],tipo:"mes",mes:(v==="mesPassado"?addMonths(t.slice(0,7)+"-01",-1):t).slice(0,7)};render();break}
     case"atualizaDup":{const c=S.clientes.find(x=>x.id===id),dg=x=>String(x.cpf||"").replace(/\D/g,""),d=c&&S.clientes.find(x=>x.id!==c.id&&x.status!=="pre"&&dg(x)===dg(c));if(!d)break;
@@ -1817,7 +1875,7 @@ document.addEventListener("input",e=>{
 document.addEventListener("submit",async e=>{
   if(e.target.id!=="fCfg")return;e.preventDefault();const d=formData(e.target);
   const zapRuim=[...e.target.querySelectorAll("[data-zap],[name=zapPadrao]")].find(i=>i.value.trim()&&!zapNum(i.value));if(zapRuim){toast("WhatsApp inválido: "+zapRuim.value+". Use DDD + número.");zapRuim.focus();return}zapPedido=0;
-  try{if(!canWrite)throw 0;await db.doc("config/geral").set({nome:d.nome,taxa:+d.taxa,saldoInicial:+d.saldoInicial||0,multa:+d.multa,multaFixa:Math.max(0,r2(+d.multaFixa||0)),mora:+d.mora,corteDias:Math.max(1,parseInt(d.corteDias)||1),diasBaixa:Math.max(1,parseInt(d.diasBaixa)||90),msg:d.msg,pixEmpresa:(d.pixEmpresa||"").trim(),msgResumo:(d.msgResumo||"").trim(),empresaPublica:(d.empresaPublica||"").trim(),avisoPrivacidade:(d.avisoPrivacidade||"").trim(),rotas:(d.rotas||"").split(",").map(x=>x.trim()).filter(Boolean).join(", "),operadorRecebe:d.operadorRecebe==="on",metas:lerMetas(e.target),encargosRotas:lerEncargos(e.target),textosRotas:lerTextosRotas(e.target,{resumo:(d.msgResumo||"").trim()||MSG_RESUMO,cobranca:(d.msg||"").trim()||MSG_COBRANCA}),zapPadrao:(d.zapPadrao||"").trim(),pixRotas:Object.fromEntries([...e.target.querySelectorAll("[data-pix]")].map(i=>[i.dataset.pix,i.value.trim()]).filter(([,v])=>v)),zapRotas:Object.fromEntries([...e.target.querySelectorAll("[data-zap]")].map(i=>[i.dataset.zap,i.value.trim()]).filter(([,v])=>v))});toast("Configurações salvas")}catch(_){toast("Não foi possível salvar.")}
+  try{if(!canWrite)throw 0;await db.doc("config/geral").set({nome:d.nome,taxa:+d.taxa,saldoInicial:+d.saldoInicial||0,multa:+d.multa,multaFixa:Math.max(0,r2(+d.multaFixa||0)),mora:+d.mora,corteDias:Math.max(1,parseInt(d.corteDias)||1),diasBaixa:Math.max(1,parseInt(d.diasBaixa)||90),descontoLimite:d.descontoLimite===""||!Number.isFinite(+d.descontoLimite)?50:Math.min(100,Math.max(0,+d.descontoLimite)),msg:d.msg,pixEmpresa:(d.pixEmpresa||"").trim(),msgResumo:(d.msgResumo||"").trim(),empresaPublica:(d.empresaPublica||"").trim(),avisoPrivacidade:(d.avisoPrivacidade||"").trim(),rotas:(d.rotas||"").split(",").map(x=>x.trim()).filter(Boolean).join(", "),operadorRecebe:d.operadorRecebe==="on",metas:lerMetas(e.target),encargosRotas:lerEncargos(e.target),textosRotas:lerTextosRotas(e.target,{resumo:(d.msgResumo||"").trim()||MSG_RESUMO,cobranca:(d.msg||"").trim()||MSG_COBRANCA}),zapPadrao:(d.zapPadrao||"").trim(),pixRotas:Object.fromEntries([...e.target.querySelectorAll("[data-pix]")].map(i=>[i.dataset.pix,i.value.trim()]).filter(([,v])=>v)),zapRotas:Object.fromEntries([...e.target.querySelectorAll("[data-zap]")].map(i=>[i.dataset.zap,i.value.trim()]).filter(([,v])=>v))});toast("Configurações salvas")}catch(_){toast("Não foi possível salvar.")}
 });
 $("#menuBtn").onclick=e=>{e.stopPropagation();$("#side").classList.toggle("open")};
 document.addEventListener("click",e=>{const s=$("#side");if(s.classList.contains("open")&&!s.contains(e.target)&&!e.target.closest("#menuBtn"))s.classList.remove("open")},true); // tocar fora fecha o menu no celular

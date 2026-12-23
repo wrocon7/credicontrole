@@ -387,3 +387,9 @@ O script cria o usuário `volume@teste.local` e grava a senha em `login-volume.t
   pagamento com `antecipado: true`, o capital que falta dela e a parte do juros cobrado (distribuído das primeiras para as
   últimas); o resto vira `desconto`. Pagamento de R$ 0 é aceito só quando tem `desconto > 0` (`invalido` em `regras.js`) e
   não gera lançamento no caixa.
+- **Desconto com motivo e limite (dez/2026):** `config/geral.descontoLimite` (% dos juros, padrão 50). Todo desconto grava
+  `motivo` e `descontoBase` (o juros cheio daquela operação) no pagamento da parcela ou no movimento do saldo devedor; acima
+  do limite só marca no relatório (não bloqueia). Pagamentos antecipados guardam `descontoBase` mesmo sem desconto, para a
+  porcentagem do relatório sair sobre a operação inteira.
+- **Relatórios novos (dez/2026):** Fechamento do dia (`ui.relDia`, por forma e rota), Fluxo de caixa previsto (`abertas()`
+  nas próximas 8 semanas) e Descontos. `SEM_PER` lista os relatórios que não usam o período.
