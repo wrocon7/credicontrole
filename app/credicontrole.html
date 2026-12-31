@@ -716,17 +716,28 @@ function conRows(list,agrupar,porRota){
 }
 VIEWS.contratos=()=>{
   const q=ui.conQ.toLowerCase();
-  if(!["todos","simulacao","pendente"].includes(ui.conSt))ui.conSt="todos";
+  if(!["todos","simulacao","pendente","pix"].includes(ui.conSt))ui.conSt="todos";
   // rota: a do contrato (guardada quando foi lançado) ou, nos antigos, a do cliente; o operador só recebe a rota dele
   const adm=souAdmin(),abas=adm?abasRota():null;if(adm&&!abas[ui.conRota])ui.conRota="todas";
   const R=adm?ui.conRota:"todas",vSim=ui.conSt==="simulacao",base=S.contratos.filter(c=>ehSim(c)===vSim),daR=base.filter(c=>daRota(c,R)),naR=S.contratos.filter(c=>daRota(c,R));
   let l=daR.filter(c=>!q||cli(c.clienteId).nome.toLowerCase().includes(q));
   if(ui.conSt==="pendente")l=l.filter(c=>statusC(c)==="pendente").sort((a,b)=>(b.dataContrato||"").localeCompare(a.dataContrato||""));
   const nPend=naR.filter(c=>statusC(c)==="pendente").length,nSim=naR.filter(ehSim).length;
-  const abasN=adm?Object.fromEntries(Object.entries(abas).filter(([k])=>k==="todas"||k!=="sem rota"||S.contratos.some(c=>daRota(c,k))).map(([k,n])=>[k,`${n} (${base.filter(c=>daRota(c,k)).length})`])):null;
-  return `<div class="toolbar"><input type="search" id="conQ" placeholder="Buscar por cliente" value="${esc(ui.conQ)}" aria-label="Buscar contratos"><div class="tabs">${tabs("conSt",{todos:"Geral ("+(naR.length-nSim)+")",simulacao:"Simulações"+(nSim?` (${nSim})`:""),pendente:"Aguardando Pix"+(nPend?` (${nPend})`:"")})}</div></div>
-  ${adm&&rotas().length?`<div class="toolbar"><div class="tabs">${tabs("conRota",abasN)}</div></div>`:""}${vSim?simRows(l):`<section class="panel">${conRows(l,ui.conSt==="todos",ui.conSt==="pendente")}</section>`}`;
+  const abasN=adm?Object.fromEntries(Object.entries(abas).filter(([k])=>k==="todas"||k!=="sem rota"||S.contratos.some(c=>daRota(c,k))).map(([k,n])=>[k,`${n} (${ui.conSt==="pix"?S.transacoes.filter(t=>t.tipo==="saida"&&t.categoria==="Empréstimo concedido"&&daRota(t,k)).length:base.filter(c=>daRota(c,k)).length})`])):null;
+  return `<div class="toolbar"><input type="search" id="conQ" placeholder="Buscar por cliente" value="${esc(ui.conQ)}" aria-label="Buscar contratos"><div class="tabs">${tabs("conSt",{todos:"Geral ("+(naR.length-nSim)+")",simulacao:"Simulações"+(nSim?` (${nSim})`:""),pendente:"Aguardando Pix"+(nPend?` (${nPend})`:""),pix:"Pix enviados"})}</div></div>
+  ${adm&&rotas().length?`<div class="toolbar"><div class="tabs">${tabs("conRota",abasN)}</div></div>`:""}${ui.conSt==="pix"?pixEnviados(R,q):vSim?simRows(l):`<section class="panel">${conRows(l,ui.conSt==="todos",ui.conSt==="pendente")}</section>`}`;
 };
+// Pix enviados: os empréstimos confirmados (saída "Empréstimo concedido" no caixa), do mais recente para o mais antigo
+function pixEnviados(R,q){
+  const l=S.transacoes.filter(t=>t.tipo==="saida"&&t.categoria==="Empréstimo concedido"&&daRota(t,R)).map(t=>({t,c:S.contratos.find(c=>c.id===t.contratoId)}))
+    .map(x=>({...x,nome:x.c?cli(x.c.clienteId).nome:(x.t.descricao||"").replace(/^Empréstimo para /,""),em:x.c?.confirmadoEm||x.t.criadoEm||""}))
+    .filter(x=>!q||String(x.nome).toLowerCase().includes(q))
+    .sort((a,b)=>(b.t.data||"").localeCompare(a.t.data||"")||b.em.localeCompare(a.em));
+  if(!l.length)return `<section class="panel"><div class="empty"><b>Nenhum Pix enviado ainda</b>Quando o administrador confirmar o Pix de um contrato, ele aparece aqui.</div></section>`;
+  const mostra=l.slice(0,200),tot=soma(mostra,x=>x.t.valor);
+  return `<p class="muted" style="margin-top:0">Os empréstimos com o Pix confirmado, do mais recente para o mais antigo. ${l.length>200?"Mostrando os 200 mais recentes. ":""}Total da lista: <b>${money(tot)}</b>.</p>
+  <section class="panel"><div class="tbl"><table><thead><tr><th>#</th><th>Data do Pix</th><th>Cliente</th><th>Rota</th><th class="num">Valor</th><th>Forma</th><th>Confirmado por</th><th></th></tr></thead><tbody>${mostra.map((x,i)=>`<tr${x.c?` class="click" data-act="verContrato" data-id="${x.c.id}"`:""}><td>${i+1}</td><td>${fdate(x.t.data)}${x.em?`<div class="muted">confirmado ${quandoBR(x.em)}</div>`:""}</td><td><b>${esc(x.nome)}</b></td><td>${esc(x.t.rota||(x.c?rotaDoc(x.c):"")||"—")}</td><td class="num">${money(x.t.valor)}</td><td>${esc(x.t.forma||"—")}</td><td>${esc(x.c?.confirmadoPor||x.t.criadoPorNome||"—")}</td><td>${x.c?.comprovante?`<a class="btn sm" href="/api/comprovante/${encodeURIComponent(x.c.id)}" target="_blank" rel="noopener">Comprovante</a>`:'<span class="muted">sem comprovante</span>'}</td></tr>`).join("")}</tbody></table></div></section>`;
+}
 // Simulações: o contrato antes da aprovação. Fora de todas as contas.
 const totalC=c=>isSaldo(c)?r2(c.valor*(1+c.taxa/100/30*Math.max(0,days(c.dataContrato,c.vencimento)))):r2((c.parcelas||[]).reduce((a,p)=>a+p.valor,0));
 const quandoBR=s=>`${diaDe(s)} às ${horaDe(s)}`;
@@ -1856,7 +1867,7 @@ document.addEventListener("click",async e=>{
   const sc=e.target.closest(".scrim");if(sc&&e.target===sc){closeTop();return}
   const a=e.target.closest("[data-act]");if(!a)return;
   const act=a.dataset.act,id=a.dataset.id,n=+a.dataset.n;
-  if(a.tagName==="TR"&&e.target.closest("button"))return;
+  if(a.tagName==="TR"&&e.target.closest("button,a"))return;
   e.stopPropagation();
   switch(act){
     case"close":closeTop();break;

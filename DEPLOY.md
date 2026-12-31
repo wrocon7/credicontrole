@@ -399,3 +399,5 @@ O script cria o usuário `volume@teste.local` e grava a senha em `login-volume.t
   foi aberto no WhatsApp e os contatos à mão. O operador cria e não altera. Promessa em pé (`promessa >= hoje`) faz o lembrete
   automático do contrato pular. Régua: `textosRotas[rota].lembrete` e `config/geral.msgLembrete`; sem eles, o lembrete
   usa a cobrança. Lembrete = vencimento hoje ou no futuro; cobrança = já vencido.
+- **Pix enviados (dez/2026):** aba em Contratos que lista as saídas "Empréstimo concedido" do caixa (criadas ao confirmar o
+  Pix), por data do Pix e hora da confirmação (`confirmadoEm`), da mais recente para a mais antiga; mostra até 200.
